@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "description": "NetRunner Protocol - audio visualizer for electronic music sets",
+  "license": "UNLICENSED",
+  "author": "Henrique Leszczynski",
   "scripts": {
     "serve": "python3 -m http.server 8080",
     "test": "node tools/bench/run.mjs",
