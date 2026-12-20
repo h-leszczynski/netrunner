@@ -47,10 +47,11 @@ export const AudioInput = {
         try {
             try {
                 const options = {
-                    video: true,                               // the API insists on video; it is never used
+                    video: true,                               // the API insists on video; it is stopped right away
                     // Music, not speech: switch off the voice processing browsers may apply by default.
                     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-                    systemAudio: 'include'
+                    systemAudio: 'include',
+                    selfBrowserSurface: 'exclude'              // the visualizer's own tab is never the one playing
                 };
                 // By default the browser jumps to the tab being captured. Stay on the visualizer instead.
                 if (typeof CaptureController === 'function') {
@@ -65,12 +66,14 @@ export const AudioInput = {
             if (!stream.getAudioTracks().length) {
                 throw new InputError('no-audio', 'The capture has no audio. Pick the tab that is playing and turn on "Also share tab audio".');
             }
+            // Only the sound is used. Stop the video at once, so the browser does not keep grabbing frames of the tab.
+            for (const track of stream.getVideoTracks()) track.stop();
             await this._ensureGraph();
             this._attach(this.context.createMediaStreamSource(stream));
             this._stream = stream;
             stream = null;                                     // ownership handed over: do not stop it below
             // The user can also end the share from the browser's own bar.
-            for (const track of this._stream.getTracks()) track.addEventListener('ended', () => this.stop('ended'));
+            for (const track of this._stream.getAudioTracks()) track.addEventListener('ended', () => this.stop('ended'));
             this._setLive(true, 'started');
         } catch (err) {
             if (err instanceof InputError) throw err;
