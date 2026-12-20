@@ -71,10 +71,6 @@ input {
     pointer-events: none;
 }
 
-#ui-layer.auto-active .manual-group {
-    opacity: 0.6;
-}
-
 /* === HEADER === */
 .header {
     display: flex;
@@ -441,11 +437,24 @@ h1 {
     visibility: hidden;
 }
 
+.fx-legend {
+    margin: 0 0 8px;
+    font-size: 10px;
+    line-height: 1.4;
+    color: #919191;
+}
+
 .categories-container {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-    gap: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
     width: 100%;
+}
+
+.fx-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 5px;
 }
 
 .category-box {
@@ -467,7 +476,7 @@ h1 {
 
 .fx-toggle {
     width: 100%;
-    margin-bottom: 5px;
+    min-width: 0;
     background: #111;
     border: 1px solid #333;
     padding: 8px;
@@ -487,6 +496,35 @@ h1 {
 
 .fx-toggle:hover {
     background: #1a1a1a;
+}
+
+.fx-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* What drives a drum effect */
+.fx-sub {
+    color: #8a8a8a;
+}
+
+/* Forced state, in words as well as in color */
+.fx-state {
+    flex: none;
+    font-size: 8px;
+    font-weight: bold;
+    letter-spacing: 1px;
+}
+
+.fx-toggle.force-on .fx-state {
+    color: #39ff14;
+}
+
+.fx-toggle.force-off .fx-state {
+    color: #ff4444;
 }
 
 /* The layer is currently visible */

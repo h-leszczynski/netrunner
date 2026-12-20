@@ -59,7 +59,7 @@
         <div class="controls-row">
             <div class="controls-left">
                 <button type="button" id="btnAuto" class="btn-auto">AUTO: OFF</button>
-                <button type="button" id="btnToggleControls" class="btn-effects" aria-expanded="false">EFFECTS</button>
+                <button type="button" id="btnToggleControls" class="btn-effects" aria-expanded="false" aria-controls="effectsPanel">EFFECTS</button>
             </div>
             <div class="controls-right">
                 <button type="button" class="btn-icon" id="btnDownbeat" title="Mark downbeat: the beat playing now starts a phrase" aria-label="Mark downbeat">
@@ -81,37 +81,10 @@
             </div>
         </div>
 
-        <div class="manual-group hidden">
-            <div class="categories-container">
-                <div class="category-box">
-                    <div class="cat-title">Rhythm (Motion)</div>
-                    <button type="button" class="fx-toggle" data-fx="shockwave">Shockwave (Kick)<span class="fx-level-bar"></span></button>
-                    <button type="button" class="fx-toggle" data-fx="crosshair">Crosshair (Clap)<span class="fx-level-bar"></span></button>
-                    <button type="button" class="fx-toggle" data-fx="sparks">Sparks (HiHat)<span class="fx-level-bar"></span></button>
-                    <button type="button" class="fx-toggle" data-fx="rain">Rain<span class="fx-level-bar"></span></button>
-                    <button type="button" class="fx-toggle" data-fx="traffic">Traffic<span class="fx-level-bar"></span></button>
-                    <button type="button" class="fx-toggle" data-fx="scan">Scan<span class="fx-level-bar"></span></button>
-                    <button type="button" class="fx-toggle" data-fx="glitch">Glitch<span class="fx-level-bar"></span></button>
-                    <button type="button" class="fx-toggle" data-fx="inverse">Inverse<span class="fx-level-bar"></span></button>
-                </div>
-
-                <div class="category-box">
-                    <div class="cat-title">Fillers (Scene)</div>
-                    <button type="button" class="fx-toggle" data-fx="runners">Runners<span class="fx-level-bar"></span></button>
-                    <button type="button" class="fx-toggle" data-fx="bloom">Bloom<span class="fx-level-bar"></span></button>
-                    <button type="button" class="fx-toggle" data-fx="embers">Embers<span class="fx-level-bar"></span></button>
-                    <button type="button" class="fx-toggle" data-fx="noise">Noise<span class="fx-level-bar"></span></button>
-                    <button type="button" class="fx-toggle" data-fx="sonar">Sonar<span class="fx-level-bar"></span></button>
-                    <button type="button" class="fx-toggle" data-fx="shred">Shred<span class="fx-level-bar"></span></button>
-                </div>
-
-                <div class="category-box">
-                    <div class="cat-title">Filters (Emotion)</div>
-                    <button type="button" class="fx-toggle" data-fx="warp">Warp<span class="fx-level-bar"></span></button>
-                    <button type="button" class="fx-toggle" data-fx="prism">Prism<span class="fx-level-bar"></span></button>
-                    <button type="button" class="fx-toggle" data-fx="zap">Zap<span class="fx-level-bar"></span></button>
-                </div>
-            </div>
+        <div class="manual-group hidden" id="effectsPanel">
+            <p class="fx-legend" id="fxLegend"></p>
+            <!-- Filled by js/ui/controls.js from the effect registry (js/state.js), grouped as the autopilot groups them -->
+            <div class="categories-container" id="fxGroups"></div>
         </div>
     </div>
 
@@ -175,9 +148,11 @@
 
                 <section class="info-section">
                     <h3>Manual Override</h3>
-                    <p>Operators can bypass the pilot via the <strong>EFFECTS</strong> panel. Click any parameter
-                        to cycle states: <br><em>AUTO &rarr; FORCE ON (Green) &rarr; FORCE OFF (Red) &rarr;
-                            AUTO</em>.</p>
+                    <p>The <strong>EFFECTS</strong> panel lists the effects as the pilot groups them: drums (they
+                        fire on kick, clap and hi-hat), rhythm, transition, fillers and filters. The bar under each
+                        one shows how strong it is right now.</p>
+                    <p>With AUTO on, a click cycles: <em>auto &rarr; ON (forced) &rarr; OFF (forced) &rarr; auto</em>.
+                        With AUTO off, a click turns an effect on or off.</p>
                 </section>
 
                 <section class="info-section">

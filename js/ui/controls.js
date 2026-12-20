@@ -4,7 +4,7 @@
  * The simulation never touches the DOM. `render()` is called a few times per second and
  * copies the relevant bits of State to the page, writing only what actually changed.
  */
-import { State, FX_KEYS } from '../state.js';
+import { State, FX_KEYS, fxInGroup } from '../state.js';
 import { AudioInput } from '../audio/audioInput.js';
 import { Analysis } from '../audio/analysis.js';
 import { AutoPilot } from '../logic/autopilot.js';
@@ -12,6 +12,18 @@ import { AutoPilot } from '../logic/autopilot.js';
 const LIVE_HINT = 'Pick the tab that is playing and turn on "Also share tab audio".';
 const $ = (id) => document.getElementById(id);
 const LISTENING = 'Listening. The beat clock locks on in a few seconds.';
+// The effects panel: groups as the autopilot uses them (state.js), names as shown.
+const FX_GROUPS = [['base', 'Drums'], ['rhythm', 'Rhythm'], ['transition', 'Transition'], ['filler', 'Fillers'], ['filter', 'Filters']];
+const FX_NAMES = {
+    shockwave: ['Shockwave', 'kick'], crosshair: ['Crosshair', 'clap'], sparks: ['Sparks', 'hi-hat'],
+    rain: ['Rain'], traffic: ['Traffic'], scan: ['Scan'], glitch: ['Glitch'], inverse: ['Inverse'], shred: ['Shred'],
+    noise: ['Noise'], embers: ['Embers'], runners: ['Runners'], bloom: ['Bloom'], sonar: ['Sonar'],
+    warp: ['Warp'], prism: ['Prism'], zap: ['Zap']
+};
+const FX_LEGEND = {
+    auto: 'AUTO is on: a click cycles auto → ON (forced) → OFF (forced) → auto.',
+    manual: 'AUTO is off: a click turns an effect on or off.'
+};
 // The analysis calls it silence after 1.5 s below -70 dB. After this many more seconds the status line says so.
 const SILENCE_WARNING_S = 3;
 
@@ -27,7 +39,7 @@ export const Controls = {
     init() {
         const el = this._el = {
             ui: $('ui-layer'), live: $('btnLive'), status: $('liveStatus'), auto: $('btnAuto'),
-            effects: $('btnToggleControls'), panel: document.querySelector('.manual-group'),
+            effects: $('btnToggleControls'), panel: $('effectsPanel'), fxGroups: $('fxGroups'), fxLegend: $('fxLegend'),
             downbeat: $('btnDownbeat'), fullscreen: $('btnFullScreen'), hide: $('btnHideUI'), settings: $('btnSettings'),
             resolution: $('resSelect'), beat: $('beatLight'),
             structure: $('mon-structure'), vibe: $('mon-vibe'), keyRow: $('mon-row-key'), key: $('mon-key'),
@@ -46,13 +58,8 @@ export const Controls = {
         // --- autopilot and effects ---
         el.auto.addEventListener('click', () => this.toggleAuto());
         el.effects.addEventListener('click', () => this.togglePanel());
-        for (const button of document.querySelectorAll('.fx-toggle[data-fx]')) {
-            const key = button.dataset.fx;
-            if (!FX_KEYS.includes(key)) continue;
-            this._fx[key] = { button, bar: button.querySelector('.fx-level-bar'), level: -1, state: '' };
-            button.addEventListener('click', () => this.toggleFx(key));
-        }
-        for (const key of FX_KEYS) if (!this._fx[key]) console.warn(`[Controls] no button for effect "${key}"`);
+        this._buildEffects();
+        el.fxLegend.textContent = FX_LEGEND.manual;
 
         el.downbeat.addEventListener('click', () => {
             Analysis.markDownbeat();
@@ -159,6 +166,7 @@ export const Controls = {
         el.ui.classList.toggle('auto-active', State.autoMode);
         el.auto.textContent = State.autoMode ? 'AUTO: ON' : 'AUTO: OFF';
         el.auto.classList.toggle('active', State.autoMode);
+        el.fxLegend.textContent = State.autoMode ? FX_LEGEND.auto : FX_LEGEND.manual;
         if (State.autoMode) AutoPilot.start();
         else for (const key of FX_KEYS) if (State.layerOverrides[key] === -1) State.layerOverrides[key] = 0;   // "forced off" means nothing in manual mode
     },
@@ -225,15 +233,69 @@ export const Controls = {
             if (fx.level !== level) { fx.level = level; fx.bar.style.transform = `scaleX(${level})`; }
             const override = State.layerOverrides[key];
             const state = override === 1 ? 'force-on' : override === -1 ? 'force-off' : level > 0.1 ? 'active' : '';
-            if (fx.state !== state) {
+            if (fx.state !== state || fx.auto !== State.autoMode) {
                 fx.state = state;
+                fx.auto = State.autoMode;
                 fx.button.classList.remove('force-on', 'force-off', 'active');
                 if (state) fx.button.classList.add(state);
+                fx.tag.textContent = override === 1 ? 'ON' : override === -1 ? 'OFF' : '';
+                const words = override === 1 ? (State.autoMode ? ', forced on' : ', on') : override === -1 ? ', forced off' : '';
+                fx.button.setAttribute('aria-label', fx.label + words);
             }
         }
     },
 
     // ------------------------------------------------------------------ helpers
+
+    /** One button per effect, grouped as the autopilot groups them, in the order of the registry. */
+    _buildEffects() {
+        const container = this._el.fxGroups;
+        container.replaceChildren();
+        for (const [group, title] of FX_GROUPS) {
+            const keys = fxInGroup(group);
+            if (!keys.length) continue;
+            const box = document.createElement('div');
+            box.className = 'category-box';
+            box.setAttribute('role', 'group');
+            const heading = document.createElement('div');
+            heading.className = 'cat-title';
+            heading.id = 'fx-group-' + group;
+            heading.textContent = title;
+            box.setAttribute('aria-labelledby', heading.id);
+            const grid = document.createElement('div');
+            grid.className = 'fx-grid';
+            for (const key of keys) {
+                const [name, sub] = FX_NAMES[key] || [key];
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'fx-toggle';
+                button.dataset.fx = key;
+                const label = document.createElement('span');
+                label.className = 'fx-name';
+                label.textContent = name;
+                if (sub) {
+                    const driver = document.createElement('span');
+                    driver.className = 'fx-sub';
+                    driver.textContent = ' ' + sub;
+                    label.append(driver);
+                }
+                const tag = document.createElement('span');
+                tag.className = 'fx-state';
+                const bar = document.createElement('span');
+                bar.className = 'fx-level-bar';
+                bar.setAttribute('aria-hidden', 'true');
+                button.append(label, tag, bar);
+                button.addEventListener('click', () => this.toggleFx(key));
+                grid.append(button);
+                const spoken = sub ? `${name} (${sub})` : name;
+                button.setAttribute('aria-label', spoken);
+                this._fx[key] = { button, bar, tag, label: spoken, level: -1, state: '' };
+            }
+            box.append(heading, grid);
+            container.append(box);
+        }
+        for (const key of FX_KEYS) if (!this._fx[key]) console.warn(`[Controls] effect "${key}" has no group in the panel`);
+    },
 
     /** While live, say so when nothing can be heard: a paused tab, or a tab shared without its audio. */
     _watchSilence() {
