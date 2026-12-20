@@ -58,7 +58,7 @@ function boot() {
     } catch (err) {
         console.error('[NetRunner] failed to start', err);
         const status = document.getElementById('liveStatus');
-        if (status) { status.textContent = 'Erro ao iniciar: ' + err.message; status.className = 'live-status error'; }
+        if (status) { status.textContent = 'Failed to start: ' + err.message; status.className = 'live-status error'; }
     }
 }
 

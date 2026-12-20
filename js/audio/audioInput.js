@@ -40,7 +40,7 @@ export const AudioInput = {
     async start() {
         if (this.live || this._starting) return;
         if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-            throw new InputError('unsupported', 'Este navegador não captura o áudio de guias. Use Chrome ou Edge no computador, em HTTPS ou localhost.');
+            throw new InputError('unsupported', "This browser can't capture tab audio. Use Chrome or Edge on a computer, over HTTPS or localhost.");
         }
         this._starting = true;
         let stream = null;
@@ -59,11 +59,11 @@ export const AudioInput = {
                 }
                 stream = await navigator.mediaDevices.getDisplayMedia(options);
             } catch (err) {
-                if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) throw new InputError('cancelled', 'Captura cancelada.');
-                throw new InputError('failed', 'Não foi possível iniciar a captura: ' + (err && err.message ? err.message : err));
+                if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) throw new InputError('cancelled', 'Capture cancelled.');
+                throw new InputError('failed', "Couldn't start the capture: " + (err && err.message ? err.message : err));
             }
             if (!stream.getAudioTracks().length) {
-                throw new InputError('no-audio', 'A captura veio sem áudio. Escolha a guia que está tocando e ative "Compartilhar também o áudio da guia".');
+                throw new InputError('no-audio', 'The capture has no audio. Pick the tab that is playing and turn on "Also share tab audio".');
             }
             await this._ensureGraph();
             this._attach(this.context.createMediaStreamSource(stream));
@@ -74,7 +74,7 @@ export const AudioInput = {
             this._setLive(true, 'started');
         } catch (err) {
             if (err instanceof InputError) throw err;
-            throw new InputError('failed', 'Falha ao preparar o áudio: ' + (err && err.message ? err.message : err));
+            throw new InputError('failed', "Couldn't set up the audio: " + (err && err.message ? err.message : err));
         } finally {
             if (stream) stream.getTracks().forEach((t) => t.stop());
             this._starting = false;

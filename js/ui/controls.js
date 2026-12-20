@@ -9,7 +9,7 @@ import { AudioInput } from '../audio/audioInput.js';
 import { Analysis } from '../audio/analysis.js';
 import { AutoPilot } from '../logic/autopilot.js';
 
-const LIVE_HINT = 'Escolha a guia que está tocando e ative "Compartilhar também o áudio da guia".';
+const LIVE_HINT = 'Pick the tab that is playing and turn on "Also share tab audio".';
 const $ = (id) => document.getElementById(id);
 
 export const Controls = {
@@ -113,7 +113,7 @@ export const Controls = {
         const el = this._el;
         if (AudioInput.live) { AudioInput.stop('user'); return; }
         el.live.disabled = true;
-        this.setStatus('Aguardando a escolha da guia...');
+        this.setStatus('Waiting for you to pick a tab…');
         try {
             await AudioInput.start();
         } catch (err) {
@@ -131,7 +131,7 @@ export const Controls = {
         el.live.textContent = live ? 'STOP LIVE' : 'START LIVE MODE';
         if (live) {
             Analysis.configure(AudioInput.sampleRate);
-            this.setStatus('Capturando. O relógio trava no andamento em alguns segundos.', 'ok');
+            this.setStatus('Listening. The beat clock locks on in a few seconds.', 'ok');
             // Going live hands the picture to the autopilot, with a clean slate of manual overrides.
             this._autoByLive = !State.autoMode;
             if (this._autoByLive) {
@@ -139,7 +139,7 @@ export const Controls = {
                 this.toggleAuto();
             }
         } else {
-            this.setStatus(reason === 'ended' ? 'O compartilhamento foi encerrado. ' + LIVE_HINT : LIVE_HINT);
+            this.setStatus(reason === 'ended' ? 'Sharing stopped. ' + LIVE_HINT : LIVE_HINT);
             if (this._autoByLive && State.autoMode) this.toggleAuto();     // back to the idle screen
             this._autoByLive = false;
         }
