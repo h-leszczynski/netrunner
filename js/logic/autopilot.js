@@ -75,6 +75,7 @@ export const AutoPilot = {
     pendingSceneChange: false,
     dropCooldown: 0,
     _nextShuffle: 0,
+    scene: [],                 // effects the current scene switched on (a subset of the deck)
     _accent: null,             // effect currently fired as a short accent
     _accentOff: 0,
     _accentReady: 0,
@@ -195,6 +196,7 @@ export const AutoPilot = {
             if (!filter) count++;
         }
         for (const key of FX_KEYS) this._setTarget(key, active.includes(key) ? 1 : 0);
+        this.scene = active;
         this.beatsSinceChange = 0;
         this.pendingSceneChange = false;
     },
@@ -320,7 +322,9 @@ export const AutoPilot = {
             this._beatPeak = 0;
         }
         if (this._accent && t >= this._accentOff) {
-            if (!State.autoDeck.includes(this._accent)) {       // a flash: out as fast as it came in
+            // A flash: out as fast as it came in, unless the scene itself uses that effect. (The deck is not
+            // the test: it holds more effects than the scene, and it is reshuffled between scene changes.)
+            if (!this.scene.includes(this._accent)) {
                 State.layerTargets[this._accent] = 0;
                 State.layerSpeeds[this._accent] = 0.3;
             }
