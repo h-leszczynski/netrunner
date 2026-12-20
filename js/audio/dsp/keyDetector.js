@@ -1,7 +1,7 @@
 /**
  * KeyDetector — slow, stable estimate of the musical key.
  *
- * Pitch-class energy (chroma) is averaged over ~20 s and compared with the 24
+ * Pitch-class energy (chroma) is averaged over ~30 s and compared with the 24
  * Krumhansl-Kessler key profiles every 2 s. A new key is only committed after it
  * has won several evaluations in a row, so the colours do not jump around.
  *

@@ -9,7 +9,7 @@
  * and keeps the phrase counter: beats since the last point where the music itself
  * told us "this is the one" (a drop, or the start of a breakdown).
  *
- * The app (BeatEngine / Analyzer facades) and the test bench both drive this same class.
+ * The app (through js/audio/analysis.js) and the test bench both drive this same class.
  * Pure logic: no Web Audio, no DOM.
  */
 import { FRAME } from './featureExtractor.js';
