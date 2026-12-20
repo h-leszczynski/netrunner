@@ -1,14 +1,15 @@
 /**
- * Test bench for the audio analysis. No browser needed, no dependencies.
+ * Test bench. No browser needed, no dependencies.
  *
- *   node tools/bench/run.mjs            everything
- *   node tools/bench/run.mjs house128   only the scenarios named
+ *   node tools/bench/run.mjs            everything (also: npm test)
+ *   node tools/bench/run.mjs house128   only the audio scenarios named
  *
  * It renders synthetic sets with a known structure (synth.mjs), runs them through the same
  * analysis code the app uses, and checks the result against the truth:
  *   - tempo and beat position, at full volume and 40 dB quieter (must not matter);
  *   - kick detection;
  *   - breakdowns and drops.
+ * Then it checks the autopilot's rules (test-autopilot.mjs).
  * Exit code 1 if any check fails.
  */
 import { spawnSync } from 'node:child_process';
@@ -31,12 +32,16 @@ const NOTES = {
     ambient: { noBeat: true, note: 'no beat: the clock must stay unlocked' }
 };
 
-console.log('== 1. DSP front end ==');
-if (!only.length) {
-    const r = spawnSync(process.execPath, [path.join(here, 'test-extractor.mjs')], { encoding: 'utf8' });
+/** Run a self-contained test file; print its last line, or everything if it failed. */
+function runFile(file) {
+    if (only.length) { console.log('(skipped: scenario filter given)'); return; }
+    const r = spawnSync(process.execPath, [path.join(here, file)], { encoding: 'utf8' });
     console.log(r.stdout.trim().split('\n').slice(-1)[0]);
-    if (r.status !== 0) { failures++; console.log(r.stdout); }
-} else console.log('(skipped: scenario filter given)');
+    if (r.status !== 0) { failures++; console.log(r.stdout, r.stderr); }
+}
+
+console.log('== 1. DSP front end ==');
+runFile('test-extractor.mjs');
 
 console.log('\n== 2. Tempo and beat position ==');
 console.log('scenario      volume   lock    tempo found (true)         beat error, groove sections   verdict');
@@ -74,5 +79,9 @@ for (const name of names) {
 }
 
 for (const [name, rules] of Object.entries(NOTES)) if (names.includes(name)) console.log(`   note on ${name}: ${rules.note}`);
+
+console.log('\n== 4. Autopilot rules ==');
+runFile('test-autopilot.mjs');
+
 console.log(failures ? `\n${failures} check(s) FAILED` : '\nall checks passed');
 process.exit(failures ? 1 : 0);

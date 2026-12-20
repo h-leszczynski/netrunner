@@ -16,8 +16,8 @@ const TRANSITION = fxInGroup('transition');
 const FILLER = fxInGroup('filler');
 const FILTER = fxInGroup('filter');
 
-/** Pairs that must not run together. */
-const BLACKLIST = [
+/** Pairs that must not run together. (Exported, with the other rules below, for tools/bench/test-autopilot.mjs.) */
+export const BLACKLIST = [
     ['scan', 'sonar'], ['scan', 'runners'], ['scan', 'glitch'],
     ['rain', 'sonar'],
     ['sonar', 'runners'], ['sonar', 'shred'],
@@ -26,7 +26,7 @@ const BLACKLIST = [
     ['traffic', 'runners'],  // competing linear motion
     ['glitch', 'inverse']    // both corrupt the grid: noise without narrative
 ];
-const HEAVY = ['shred', 'noise', 'embers'];      // at most one of these per deck
+export const HEAVY = ['shred', 'noise', 'embers'];      // at most one of these per deck
 const FALLBACK_DECK = ['rain', 'bloom', 'sonar'];
 /** Colour family each effect mostly paints in; shred is only allowed next to at most two of them. */
 const COLOR_FAMILY = { traffic: 'red', embers: 'red', crosshair: 'red', rain: 'blue', scan: 'blue', sonar: 'blue', bloom: 'blue', inverse: 'blue', noise: 'white' };
@@ -51,9 +51,9 @@ const FILLERS_BY_VIBE = {
 const HOLD_BY_VIBE = { CHAOS: 32, AGGRESSIVE: 32, GROOVY: 64, EUPHORIC: 64, CHILL: 96, DARK: 96 };
 
 const DECK_BEATS = 32;            // the deck is reshuffled this often
-const SCENE_GRID = 8;             // scenes change on multiples of this many beats of the phrase
+export const SCENE_GRID = 8;      // scenes change on multiples of this many beats of the phrase
 const WARMUP_BEATS = 128;         // early in a set, never change faster than every 64 beats
-const DROP_COOLDOWN = 64;         // beats before another drop may trigger the full impact
+export const DROP_COOLDOWN = 64;  // beats before another drop may trigger the full impact
 const ACCENT_BEATS = 1;           // a reactive accent stays on for this long...
 const ACCENT_REST_BEATS = 3;      // ...and the next one waits at least this long
 const ACCENT_CHANCE = 0.5;        // chance of an accent on a beat of a loud passage (0.7 when aggressive)

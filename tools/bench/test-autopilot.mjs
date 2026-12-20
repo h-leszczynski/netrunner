@@ -1,0 +1,259 @@
+/**
+ * Rule checks for the autopilot (run: node tools/bench/test-autopilot.mjs).
+ *
+ * The autopilot is driven by a scripted set (grooves, breakdowns, build-ups, drops) that emits the
+ * same events the AudioBrain emits, at the same 60 steps per second as the app. Its random choices
+ * come from a seeded generator, so every run is identical. Each scenario runs with several seeds
+ * and in every vibe, and the rules below are checked on every step.
+ */
+import { State, FX_KEYS, fxInGroup, STEPS_PER_SECOND } from '../../js/state.js';
+import { AutoPilot, BLACKLIST, HEAVY, SCENE_GRID, DROP_COOLDOWN } from '../../js/logic/autopilot.js';
+
+const BASE = fxInGroup('base');
+const FILLER = fxInGroup('filler');
+const BREAK_ALLOWED = [...FILLER, 'rain', 'scan'];
+const VIBES = ['CHILL', 'GROOVY', 'DARK', 'EUPHORIC', 'AGGRESSIVE', 'CHAOS'];
+const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
+const isBreak = (s) => s === 'BREAK' || s === 'BUILDUP';
+
+function seeded(seed) {
+    let s = seed >>> 0;
+    return () => {
+        s = (s + 0x6D2B79F5) | 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+// ------------------------------------------------------------------ results
+
+const failures = {};
+let failed = 0;
+function fail(rule, detail) {
+    failed++;
+    const list = (failures[rule] = failures[rule] || []);
+    if (list.length < 3 && !list.includes(detail)) list.push(detail);
+}
+const results = [];
+function check(name, fn) {
+    const before = failed;
+    fn();
+    const ok = failed === before;
+    results.push(ok);
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`);
+    if (!ok) for (const [rule, list] of Object.entries(failures)) { for (const d of list) console.log(`       ${rule}: ${d}`); delete failures[rule]; }
+}
+
+// ------------------------------------------------------------------ the scripted set
+
+function resetState() {
+    for (const key of FX_KEYS) {
+        State.layerTargets[key] = 0; State.layerCurrent[key] = 0; State.layerOverrides[key] = 0;
+    }
+    State.autoDeck = [];
+    State.time = 0;
+    State.liveMode = true; State.autoMode = true; State.standby = false;
+    State.autoComplexityMode = true; State.autoComplexity = 0.5;
+    State.energy = 0; State.energySlow = 0; State.globalSpeed = 0.4;
+    State.levels.bass = State.levels.mid = State.levels.treble = 0;
+    State.onsets.kick = State.onsets.clap = State.onsets.hat = 0;
+    State.hits.kick = State.hits.clap = State.hits.hat = 0;
+    State.beat.bpm = 128; State.beat.isBeat = false; State.beat.phase = 0; State.beat.pulse = 0; State.beat.count = 0; State.beat.phraseBeat = 0;
+    State.currentStructure = 'FLOW'; State.currentVibe = 'GROOVY'; State.breakBeats = 0; State.impact = 0;
+    AutoPilot.setAge = 0; AutoPilot.beatsSinceChange = 0; AutoPilot.pendingSceneChange = false; AutoPilot.dropCooldown = 0;
+    AutoPilot._nextShuffle = 0; AutoPilot.scene = []; AutoPilot._accent = null; AutoPilot._accentOff = 0; AutoPilot._accentReady = 0;
+    AutoPilot._beatPeak = 0; AutoPilot._peakAverage = 0.8;
+}
+
+/** A typical club track: groove, breakdown with a build-up, drop, short break, second drop. */
+const CLUB_TRACK = (vibe) => [
+    { beats: 32, structure: 'FLOW', energy: 0.6, vibe },
+    { beats: 64, structure: 'FLOW', energy: 0.85, vibe },
+    { beats: 24, structure: 'BREAK', energy: 0.35, vibe: 'CHILL' },
+    { beats: 16, structure: 'BUILDUP', energy: 0.55, vibe: 'CHILL' },
+    { beats: 64, structure: 'FLOW', energy: 0.92, vibe, drop: true },
+    { beats: 16, structure: 'BREAK', energy: 0.4, vibe: 'CHILL' },
+    { beats: 64, structure: 'FLOW', energy: 0.92, vibe, drop: true },
+    { beats: 128, structure: 'FLOW', energy: 0.85, vibe }
+];
+
+/**
+ * Drive the autopilot through `sections` and call `observe` after every step.
+ * Mimics the AudioBrain: a breakdown is reported 3 beats after the kick left, with the phrase anchored at
+ * its start; a drop anchors the phrase on its first kick and shows DROP for 8 beats.
+ */
+function simulate({ sections, bpm = 128, seed = 1, overrides = {}, observe = () => {}, onScene = () => {} }) {
+    Math.random = seeded(seed);
+    resetState();
+    State.beat.bpm = bpm;
+    Object.assign(State.layerOverrides, overrides);
+    State.currentVibe = sections[0].vibe;
+    State.currentStructure = sections[0].structure;
+
+    const ctx = { beatEvent: null, beat: 0, section: sections[0], sectionBeat: 0, phraseOrigin: 0 };
+    const applyScene = AutoPilot.applyScene;
+    const onBeat = AutoPilot._onBeat;
+    AutoPilot.applyScene = function () { applyScene.call(this); onScene(ctx); };
+    AutoPilot._onBeat = function (ev) { ctx.beatEvent = ev; try { onBeat.call(this, ev); } finally { ctx.beatEvent = null; } };
+    try {
+        AutoPilot.start();
+        const period = 60 / bpm;
+        const starts = [];
+        let total = 0;
+        for (const s of sections) { starts.push(total); total += s.beats; }
+        let dropLeft = 0;
+        for (let step = 1; step / STEPS_PER_SECOND < total * period; step++) {
+            State.time = step / STEPS_PER_SECOND;
+            State.impact = 0;                                        // the renderer consumes it every step
+            const events = [];
+            const beatNow = Math.floor(State.time / period);
+            if (beatNow > ctx.beat) {
+                ctx.beat = beatNow;
+                const si = starts.findLastIndex((b) => b <= beatNow);
+                const sec = sections[si];
+                const fresh = starts[si] === beatNow;
+                ctx.sectionBeat = beatNow - starts[si];
+                const prevStructure = State.currentStructure;
+                if (fresh) {
+                    ctx.section = sec;
+                    State.currentVibe = sec.vibe;
+                    if (sec.drop) {
+                        ctx.phraseOrigin = beatNow;
+                        events.push({ type: 'drop', time: State.time });
+                        State.currentStructure = 'DROP';
+                        State.breakBeats = 0;
+                        dropLeft = 8;
+                    } else if (sec.structure === 'BREAK') {
+                        ctx.phraseOrigin = beatNow;                    // the break began on this beat...
+                    } else if (sec.structure === 'BUILDUP') {
+                        State.currentStructure = 'BUILDUP';
+                    } else if (sec.structure === 'FLOW' && isBreak(prevStructure)) {
+                        State.currentStructure = 'FLOW';
+                        State.breakBeats = 0;
+                    }
+                }
+                const recognised = sec.structure === 'BREAK' && ctx.sectionBeat === 3 && !isBreak(prevStructure);
+                if (recognised) {
+                    State.currentStructure = 'BREAK';                  // ...and is recognised 3 beats later
+                    State.breakBeats = 3;
+                } else if (isBreak(State.currentStructure)) State.breakBeats++;
+                if (State.currentStructure === 'DROP' && --dropLeft <= 0) State.currentStructure = 'FLOW';
+                State.beat.count = beatNow;
+                State.beat.phraseBeat = beatNow - ctx.phraseOrigin;
+                events.push({ type: 'beat', count: beatNow, phraseBeat: beatNow - ctx.phraseOrigin });
+                if (State.currentStructure !== prevStructure && State.currentStructure !== 'DROP') {
+                    events.push({ type: 'structure', from: prevStructure, to: State.currentStructure });
+                }
+                State.beat.isBeat = true;
+            } else State.beat.isBeat = false;
+
+            const phase = State.time / period - Math.floor(State.time / period);
+            State.beat.phase = phase;
+            State.beat.pulse = Math.exp(-phase * 8);
+            const level = ctx.section.energy;
+            State.energySlow += (level - State.energySlow) * 0.05;
+            State.energy = Math.min(1, State.energySlow * 0.85 + 0.15 * State.beat.pulse);
+            AutoPilot.update(events);
+            observe(ctx, events);
+        }
+    } finally {
+        AutoPilot.applyScene = applyScene;
+        AutoPilot._onBeat = onBeat;
+    }
+}
+
+const forEachRun = (fn) => { for (const vibe of VIBES) for (const seed of SEEDS) fn(vibe, seed); };
+
+// ------------------------------------------------------------------ checks
+
+check('a scene never combines a blacklisted pair', () => {
+    forEachRun((vibe, seed) => simulate({
+        sections: CLUB_TRACK(vibe), seed,
+        onScene: (ctx) => {
+            for (const [a, b] of BLACKLIST) {
+                if (AutoPilot.scene.includes(a) && AutoPilot.scene.includes(b)) fail('blacklist', `${vibe} seed ${seed}, beat ${ctx.beat}: ${a} + ${b}`);
+            }
+        }
+    }));
+});
+
+check('a deck never holds more than one heavy effect', () => {
+    forEachRun((vibe, seed) => simulate({
+        sections: CLUB_TRACK(vibe), seed,
+        observe: (ctx, events) => {
+            if (!events.length) return;
+            const heavy = State.autoDeck.filter((fx) => HEAVY.includes(fx));
+            if (heavy.length > 1) fail('heavy', `${vibe} seed ${seed}, beat ${ctx.beat}: ${heavy.join(' + ')}`);
+        }
+    }));
+});
+
+check('a breakdown scene is minimal: at most 3 effects, only fillers, rain and scan', () => {
+    forEachRun((vibe, seed) => simulate({
+        sections: CLUB_TRACK(vibe), seed,
+        onScene: (ctx) => {
+            if (!isBreak(State.currentStructure)) return;
+            const extra = AutoPilot.scene.filter((fx) => !BREAK_ALLOWED.includes(fx));
+            if (extra.length) fail('break-allowed', `${vibe} seed ${seed}, beat ${ctx.beat}: ${extra.join(', ')}`);
+            if (AutoPilot.scene.length > 3) fail('break-size', `${vibe} seed ${seed}, beat ${ctx.beat}: ${AutoPilot.scene.join(', ')}`);
+        }
+    }));
+});
+
+check('a scene held by the timer only changes on a phrase boundary (multiple of 8 beats)', () => {
+    forEachRun((vibe, seed) => simulate({
+        sections: CLUB_TRACK(vibe), seed,
+        onScene: (ctx) => {
+            const ev = ctx.beatEvent;
+            if (!ev || isBreak(State.currentStructure)) return;      // structure changes and drops cut in at once
+            if (ev.phraseBeat % SCENE_GRID !== 0) fail('phrase', `${vibe} seed ${seed}: scene changed on phrase beat ${ev.phraseBeat}`);
+        }
+    }));
+});
+
+check('an effect outside the scene is only on while it is the current accent', () => {
+    forEachRun((vibe, seed) => simulate({
+        sections: CLUB_TRACK(vibe), seed,
+        observe: (ctx) => {
+            for (const key of FX_KEYS) {
+                if (BASE.includes(key) || State.layerTargets[key] !== 1) continue;
+                if (!AutoPilot.scene.includes(key) && AutoPilot._accent !== key) fail('stuck', `${vibe} seed ${seed}, beat ${ctx.beat}: ${key} left on`);
+            }
+        }
+    }));
+});
+
+check('a layer forced off never lights, not even on a drop or as an accent', () => {
+    const forced = { zap: -1, warp: -1, glitch: -1, sonar: -1 };
+    forEachRun((vibe, seed) => simulate({
+        sections: CLUB_TRACK(vibe), seed, overrides: forced,
+        observe: (ctx) => {
+            for (const key of Object.keys(forced)) if (State.layerCurrent[key] > 0) fail('forced-off', `${vibe} seed ${seed}, beat ${ctx.beat}: ${key} at ${State.layerCurrent[key].toFixed(2)}`);
+        }
+    }));
+});
+
+check(`the drop impact fires once, then waits ${DROP_COOLDOWN} beats`, () => {
+    for (const seed of SEEDS) {
+        const impacts = [];
+        simulate({
+            seed,
+            sections: [
+                { beats: 64, structure: 'FLOW', energy: 0.85, vibe: 'GROOVY' },
+                { beats: 16, structure: 'BREAK', energy: 0.35, vibe: 'CHILL' },
+                { beats: 16, structure: 'FLOW', energy: 0.9, vibe: 'GROOVY', drop: true },   // drop 1, beat 80
+                { beats: 12, structure: 'BREAK', energy: 0.35, vibe: 'CHILL' },
+                { beats: 64, structure: 'FLOW', energy: 0.9, vibe: 'GROOVY', drop: true },   // drop 2, beat 108: too soon
+                { beats: 16, structure: 'BREAK', energy: 0.35, vibe: 'CHILL' },
+                { beats: 32, structure: 'FLOW', energy: 0.9, vibe: 'GROOVY', drop: true }    // drop 3, beat 188: due
+            ],
+            observe: (ctx) => { if (State.impact > 0) impacts.push(ctx.beat); }
+        });
+        if (impacts.join() !== '80,188') fail('impact', `seed ${seed}: impacts on beats ${impacts.join(', ') || 'none'}, expected 80 and 188`);
+    }
+});
+
+const passed = results.filter(Boolean).length;
+console.log(passed === results.length ? `\nall autopilot checks passed (${results.length})` : `\n${results.length - passed} autopilot check(s) FAILED`);
+process.exit(passed === results.length ? 0 : 1);
