@@ -5,6 +5,7 @@
   "description": "NetRunner Protocol - audio visualizer for electronic music sets",
   "scripts": {
     "serve": "python3 -m http.server 8080",
+    "test": "node tools/bench/run.mjs",
     "bench": "node tools/bench/run.mjs"
   }
 }
