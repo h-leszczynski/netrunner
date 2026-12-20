@@ -1,0 +1,10 @@
+{
+  "name": "netrunner-protocol",
+  "private": true,
+  "type": "module",
+  "description": "NetRunner Protocol - audio visualizer for electronic music sets",
+  "scripts": {
+    "serve": "python3 -m http.server 8080",
+    "bench": "node tools/bench/run.mjs"
+  }
+}

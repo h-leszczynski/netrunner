@@ -1,0 +1,258 @@
+/**
+ * Controls — everything the operator can click, and the read-outs.
+ *
+ * The simulation never touches the DOM. `render()` is called a few times per second and
+ * copies the relevant bits of State to the page, writing only what actually changed.
+ */
+import { State, FX_KEYS } from '../state.js';
+import { AudioInput } from '../audio/audioInput.js';
+import { Analysis } from '../audio/analysis.js';
+import { AutoPilot } from '../logic/autopilot.js';
+
+const LIVE_HINT = 'Escolha a guia que está tocando e ative "Compartilhar também o áudio da guia".';
+const $ = (id) => document.getElementById(id);
+
+export const Controls = {
+    _el: {},
+    _fx: {},                // key -> { button, bar, level, state }
+    _shown: {},             // last values written to the page
+    _autoByLive: false,     // the autopilot was switched on by going live (so stopping switches it off again)
+    _wakeLock: null,
+
+    init() {
+        const el = this._el = {
+            ui: $('ui-layer'), live: $('btnLive'), status: $('liveStatus'), auto: $('btnAuto'),
+            effects: $('btnToggleControls'), panel: document.querySelector('.manual-group'),
+            downbeat: $('btnDownbeat'), fullscreen: $('btnFullScreen'), hide: $('btnHideUI'), settings: $('btnSettings'),
+            resolution: $('resSelect'), beat: $('beatLight'),
+            structure: $('mon-structure'), vibe: $('mon-vibe'), keyRow: $('mon-row-key'), key: $('mon-key'),
+            energy: $('mon-energy'), bpm: $('mon-bpm'),
+            settingsModal: $('settingsModal'), closeSettings: $('closeSettings'), infoModal: $('infoModal'),
+            info: $('btnInfo'), closeInfo: $('closeInfo'),
+            vibePalettes: $('checkVibePalettes'), keys: $('checkKeys'),
+            complexityAuto: $('btnComplexityAuto'), complexityLabel: $('labelComplexity'), complexity: $('complexitySlider')
+        };
+
+        // --- live capture ---
+        el.live.addEventListener('click', () => this.toggleLive());
+        AudioInput.onStateChange = (info) => this._onLiveChange(info);
+        this.setStatus(LIVE_HINT);
+
+        // --- autopilot and effects ---
+        el.auto.addEventListener('click', () => this.toggleAuto());
+        el.effects.addEventListener('click', () => this.togglePanel());
+        for (const button of document.querySelectorAll('.fx-toggle[data-fx]')) {
+            const key = button.dataset.fx;
+            if (!FX_KEYS.includes(key)) continue;
+            this._fx[key] = { button, bar: button.querySelector('.fx-level-bar'), level: -1, state: '' };
+            button.addEventListener('click', () => this.toggleFx(key));
+        }
+        for (const key of FX_KEYS) if (!this._fx[key]) console.warn(`[Controls] no button for effect "${key}"`);
+
+        el.downbeat.addEventListener('click', () => {
+            Analysis.markDownbeat();
+            el.downbeat.classList.add('flash');
+            setTimeout(() => el.downbeat.classList.remove('flash'), 250);
+        });
+
+        // --- window ---
+        el.fullscreen.addEventListener('click', () => {
+            if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+            else document.exitFullscreen();
+        });
+        document.addEventListener('fullscreenchange', () => this._syncWakeLock());
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this._syncWakeLock(); });
+        el.hide.addEventListener('click', () => this.toggleUI());
+        window.addEventListener('keydown', (event) => {
+            if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
+            if (event.key === 'Escape') { this._closeModals(); return; }
+            if (event.key.toLowerCase() === 'h' && !event.metaKey && !event.ctrlKey && !event.altKey) this.toggleUI();
+        });
+
+        let cursorTimer = 0;                                   // hide the mouse pointer after 3 s without moving
+        document.addEventListener('mousemove', () => {
+            document.body.classList.remove('hide-cursor');
+            clearTimeout(cursorTimer);
+            cursorTimer = setTimeout(() => document.body.classList.add('hide-cursor'), 3000);
+        });
+
+        el.resolution.value = String(State.gridResolution);
+        el.resolution.addEventListener('change', () => {
+            State.gridResolution = parseInt(el.resolution.value, 10) || 30;
+            window.dispatchEvent(new Event('resize'));          // the renderer rebuilds its grid
+            el.resolution.blur();                               // keep keyboard shortcuts working
+        });
+
+        // --- modals ---
+        el.settings.addEventListener('click', () => el.settingsModal.classList.remove('hidden'));
+        el.info.addEventListener('click', () => el.infoModal.classList.remove('hidden'));
+        el.closeSettings.addEventListener('click', () => el.settingsModal.classList.add('hidden'));
+        el.closeInfo.addEventListener('click', () => el.infoModal.classList.add('hidden'));
+        for (const modal of [el.settingsModal, el.infoModal]) {
+            modal.addEventListener('click', (event) => { if (event.target === modal) modal.classList.add('hidden'); });
+        }
+
+        // --- settings ---
+        el.vibePalettes.checked = State.vibePalettesEnabled;
+        el.vibePalettes.addEventListener('change', () => { State.vibePalettesEnabled = el.vibePalettes.checked; });
+        el.keys.checked = State.keyReactivityEnabled;
+        el.keys.addEventListener('change', () => { State.keyReactivityEnabled = el.keys.checked; });
+        el.complexity.value = String(State.autoComplexity);
+        el.complexity.addEventListener('input', () => { State.autoComplexity = parseFloat(el.complexity.value); });
+        el.complexityAuto.addEventListener('click', () => {
+            State.autoComplexityMode = !State.autoComplexityMode;
+            this._syncComplexity();
+        });
+        this._syncComplexity();
+        this.render();
+    },
+
+    // ------------------------------------------------------------------ actions
+
+    async toggleLive() {
+        const el = this._el;
+        if (AudioInput.live) { AudioInput.stop('user'); return; }
+        el.live.disabled = true;
+        this.setStatus('Aguardando a escolha da guia...');
+        try {
+            await AudioInput.start();
+        } catch (err) {
+            if (err && err.code === 'cancelled') this.setStatus(LIVE_HINT);
+            else this.setStatus(err && err.message ? err.message : String(err), 'error');
+        } finally {
+            el.live.disabled = false;
+        }
+    },
+
+    _onLiveChange({ live, reason }) {
+        const el = this._el;
+        State.liveMode = live;
+        el.live.classList.toggle('active', live);
+        el.live.textContent = live ? 'STOP LIVE' : 'START LIVE MODE';
+        if (live) {
+            Analysis.configure(AudioInput.sampleRate);
+            this.setStatus('Capturando. O relógio trava no andamento em alguns segundos.', 'ok');
+            // Going live hands the picture to the autopilot, with a clean slate of manual overrides.
+            this._autoByLive = !State.autoMode;
+            if (this._autoByLive) {
+                for (const key of FX_KEYS) State.layerOverrides[key] = 0;
+                this.toggleAuto();
+            }
+        } else {
+            this.setStatus(reason === 'ended' ? 'O compartilhamento foi encerrado. ' + LIVE_HINT : LIVE_HINT);
+            if (this._autoByLive && State.autoMode) this.toggleAuto();     // back to the idle screen
+            this._autoByLive = false;
+        }
+        this._syncWakeLock();
+    },
+
+    toggleAuto() {
+        State.autoMode = !State.autoMode;
+        const el = this._el;
+        el.ui.classList.toggle('auto-active', State.autoMode);
+        el.auto.textContent = State.autoMode ? 'AUTO: ON' : 'AUTO: OFF';
+        el.auto.classList.toggle('active', State.autoMode);
+        if (State.autoMode) AutoPilot.start();
+        else for (const key of FX_KEYS) if (State.layerOverrides[key] === -1) State.layerOverrides[key] = 0;   // "forced off" means nothing in manual mode
+    },
+
+    /** Manual mode: off <-> on. With the autopilot running: auto -> forced on -> forced off -> auto. */
+    toggleFx(key) {
+        const current = State.layerOverrides[key];
+        if (!State.autoMode) State.layerOverrides[key] = current === 1 ? 0 : 1;
+        else State.layerOverrides[key] = current === 0 ? 1 : current === 1 ? -1 : 0;
+        this.render();
+    },
+
+    togglePanel() {
+        const hidden = this._el.panel.classList.toggle('hidden');
+        this._el.effects.classList.toggle('active', !hidden);
+        this._el.effects.setAttribute('aria-expanded', String(!hidden));
+    },
+
+    toggleUI() {
+        State.uiVisible = !State.uiVisible;
+        this._el.ui.classList.toggle('hidden', !State.uiVisible);
+    },
+
+    /** One line under the live button. kind: '' (hint) | 'ok' | 'error' */
+    setStatus(text, kind = '') {
+        const status = this._el.status;
+        status.textContent = text;
+        status.className = 'live-status' + (kind ? ' ' + kind : '');
+    },
+
+    /** Called on every beat (from the main loop). */
+    flashBeat() {
+        if (!State.uiVisible) return;
+        const light = this._el.beat;
+        light.classList.add('on');
+        setTimeout(() => light.classList.remove('on'), 100);
+    },
+
+    // ------------------------------------------------------------------ read-outs
+
+    /** Copy State to the page. Cheap: only writes what changed. */
+    render() {
+        if (!State.uiVisible) return;
+        const el = this._el, shown = this._shown;
+        const text = (node, name, value) => { if (shown[name] !== value) { shown[name] = value; node.textContent = value; } };
+
+        text(el.structure, 'structure', State.autoMode ? State.currentStructure : 'MANUAL');
+        if (shown.structureDim !== !State.autoMode) { shown.structureDim = !State.autoMode; el.structure.classList.toggle('dim', !State.autoMode); }
+        text(el.vibe, 'vibe', State.liveMode ? State.currentVibe : '...');
+        text(el.energy, 'energy', State.energy.toFixed(2));
+        text(el.bpm, 'bpm', State.liveMode ? State.beat.bpm.toFixed(0) : '--');
+        const unlocked = State.liveMode && !State.beat.locked;
+        if (shown.unlocked !== unlocked) { shown.unlocked = unlocked; el.bpm.classList.toggle('unlocked', unlocked); }
+        if (shown.keyRow !== State.keyReactivityEnabled) { shown.keyRow = State.keyReactivityEnabled; el.keyRow.style.display = State.keyReactivityEnabled ? 'flex' : 'none'; }
+        if (State.keyReactivityEnabled) text(el.key, 'key', State.musicParams.key ? `${State.musicParams.key} ${State.musicParams.scale}` : '--');
+        if (State.autoComplexityMode && shown.complexity !== State.autoComplexity) { shown.complexity = State.autoComplexity; el.complexity.value = String(State.autoComplexity); }
+
+        if (el.panel.classList.contains('hidden')) return;      // the effect buttons are not on screen
+        for (const key of FX_KEYS) {
+            const fx = this._fx[key];
+            if (!fx) continue;
+            const level = Math.round(Math.min(1, State.layerCurrent[key]) * 50) / 50;
+            if (fx.level !== level) { fx.level = level; fx.bar.style.transform = `scaleX(${level})`; }
+            const override = State.layerOverrides[key];
+            const state = override === 1 ? 'force-on' : override === -1 ? 'force-off' : level > 0.1 ? 'active' : '';
+            if (fx.state !== state) {
+                fx.state = state;
+                fx.button.classList.remove('force-on', 'force-off', 'active');
+                if (state) fx.button.classList.add(state);
+            }
+        }
+    },
+
+    // ------------------------------------------------------------------ helpers
+
+    _syncComplexity() {
+        const el = this._el, auto = State.autoComplexityMode;
+        el.complexityAuto.classList.toggle('active', auto);
+        el.complexityAuto.textContent = auto ? 'AUTO' : 'MANUAL';
+        el.complexity.disabled = auto;
+        el.complexity.style.display = auto ? 'none' : '';
+        el.complexityLabel.style.display = auto ? 'none' : '';
+    },
+
+    _closeModals() {
+        this._el.settingsModal.classList.add('hidden');
+        this._el.infoModal.classList.add('hidden');
+    },
+
+    /** Keep the screen awake while it is being used as a visualizer: full screen, or capturing. */
+    async _syncWakeLock() {
+        const want = (!!document.fullscreenElement || State.liveMode) && document.visibilityState === 'visible';
+        try {
+            if (want && !this._wakeLock && 'wakeLock' in navigator) {
+                this._wakeLock = await navigator.wakeLock.request('screen');
+                this._wakeLock.addEventListener('release', () => { this._wakeLock = null; });
+            } else if (!want && this._wakeLock) {
+                const lock = this._wakeLock;
+                this._wakeLock = null;
+                await lock.release();
+            }
+        } catch (err) { /* wake lock is a nicety: ignore refusals */ }
+    }
+};
