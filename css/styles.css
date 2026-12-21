@@ -287,6 +287,10 @@ h1 {
     color: #00ff41;
 }
 
+.live-status.warn {
+    color: #f0a500;
+}
+
 .live-status.error {
     color: #ff5c5c;
 }

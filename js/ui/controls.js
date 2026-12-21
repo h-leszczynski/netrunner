@@ -11,12 +11,17 @@ import { AutoPilot } from '../logic/autopilot.js';
 
 const LIVE_HINT = 'Pick the tab that is playing and turn on "Also share tab audio".';
 const $ = (id) => document.getElementById(id);
+const LISTENING = 'Listening. The beat clock locks on in a few seconds.';
+// The analysis calls it silence after 1.5 s below -70 dB. After this many more seconds the status line says so.
+const SILENCE_WARNING_S = 3;
 
 export const Controls = {
     _el: {},
     _fx: {},                // key -> { button, bar, level, state }
     _shown: {},             // last values written to the page
     _autoByLive: false,     // the autopilot was switched on by going live (so stopping switches it off again)
+    _silentSince: -1,       // State.time when the live tab went silent (-1: it is not silent)
+    _silenceShown: false,
     _wakeLock: null,
 
     init() {
@@ -131,7 +136,9 @@ export const Controls = {
         el.live.textContent = live ? 'STOP LIVE' : 'START LIVE MODE';
         if (live) {
             Analysis.configure(AudioInput.sampleRate);
-            this.setStatus('Listening. The beat clock locks on in a few seconds.', 'ok');
+            this.setStatus(LISTENING, 'ok');
+            this._silentSince = -1;
+            this._silenceShown = false;
             // Going live hands the picture to the autopilot, with a clean slate of manual overrides.
             this._autoByLive = !State.autoMode;
             if (this._autoByLive) {
@@ -175,7 +182,7 @@ export const Controls = {
         this._el.ui.classList.toggle('hidden', !State.uiVisible);
     },
 
-    /** One line under the live button. kind: '' (hint) | 'ok' | 'error' */
+    /** One line under the live button. kind: '' (hint) | 'ok' | 'warn' | 'error' */
     setStatus(text, kind = '') {
         const status = this._el.status;
         status.textContent = text;
@@ -194,6 +201,7 @@ export const Controls = {
 
     /** Copy State to the page. Cheap: only writes what changed. */
     render() {
+        this._watchSilence();
         if (!State.uiVisible) return;
         const el = this._el, shown = this._shown;
         const text = (node, name, value) => { if (shown[name] !== value) { shown[name] = value; node.textContent = value; } };
@@ -226,6 +234,22 @@ export const Controls = {
     },
 
     // ------------------------------------------------------------------ helpers
+
+    /** While live, say so when nothing can be heard: a paused tab, or a tab shared without its audio. */
+    _watchSilence() {
+        if (!State.liveMode || State.hasSignal) {
+            this._silentSince = -1;
+            if (this._silenceShown) {
+                this._silenceShown = false;
+                if (State.liveMode) this.setStatus(LISTENING, 'ok');
+            }
+            return;
+        }
+        if (this._silentSince < 0) { this._silentSince = State.time; return; }
+        if (this._silenceShown || State.time - this._silentSince < SILENCE_WARNING_S) return;
+        this._silenceShown = true;
+        this.setStatus('No sound from the tab. Check that it is playing, and that "Also share tab audio" was on when you picked it.', 'warn');
+    },
 
     _syncComplexity() {
         const el = this._el, auto = State.autoComplexityMode;
