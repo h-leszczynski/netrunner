@@ -105,6 +105,10 @@ const CRASH_LEVEL = 0.75;         // treble this high...
 const CRASH_JUMP = 0.3;           // ...and this far above its recent average: a cymbal crash, a riser's peak
 const BRIGHT_TILT = 1.2;          // the sound this much brighter than usual for the set (tiltZ)
 const HAT_BURST = 3;              // hi-hats in one beat: a roll
+// Over SCAN's trail the prism's band draws falling diagonal lines: a look to keep, but not every time.
+const PRISM_SCAN_CHANCE = 0.35;   // with SCAN lit, a sparkle only goes ahead this often...
+const PRISM_SCAN_RETRY = 4;       // ...if not, the prism waits this many beats before trying again...
+const PRISM_SCAN_REST = 16;       // ...and after one it rests this long (build-up included)
 
 function shuffle(list) {
     for (let i = list.length - 1; i > 0; i--) {
@@ -514,10 +518,12 @@ export const AutoPilot = {
         }
         if (!fire) return;
         const beat = 60 / State.beat.bpm;
+        const overScan = State.layerCurrent.scan > 0.1;
+        if (overScan && Math.random() >= PRISM_SCAN_CHANCE) { this._prismReady = t + PRISM_SCAN_RETRY * beat; return; }
         State.layerTargets.prism = 1;
         State.layerSpeeds.prism = PRISM_IN;
         this._prismOff = t + PRISM_BEATS * beat;
-        this._prismReady = t + (lateBuildup ? 4 : PRISM_REST_BEATS) * beat;
+        this._prismReady = t + (overScan ? PRISM_SCAN_REST : lateBuildup ? 4 : PRISM_REST_BEATS) * beat;
     },
 
     /** How fast a pad's layer comes in: to 95% within a fraction of a beat. */
