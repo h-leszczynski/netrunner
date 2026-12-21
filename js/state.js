@@ -94,6 +94,7 @@ export const State = {
     layerOverrides: perLayer(0),    // 0 = auto, 1 = forced on, -1 = forced off
     autoDeck: [],                   // effects the current scene may use
     globalSpeed: 0.4,               // motion speed of the effects (1 = 120 BPM)
+    pace: 1,                        // 0.5..1: how busy the drums are; the moving effects run at this pace
 
     // ---- picture ----
     master: 1,                      // brightness of the whole picture, 0..1

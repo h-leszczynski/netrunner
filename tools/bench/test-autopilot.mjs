@@ -66,7 +66,8 @@ function resetState() {
     AutoPilot._beatPeak = 0; AutoPilot._peakAverage = 0.8;
     AutoPilot._glowUntil = -1; AutoPilot._buildupFrom = -1;
     AutoPilot._prismOff = 0; AutoPilot._prismReady = 0; AutoPilot._trebleAverage = 0; AutoPilot._hats = 0;
-    State.tiltZ = 0;
+    State.tiltZ = 0; State.pace = 1;
+    AutoPilot._hits = 0; AutoPilot._hitLog.fill(0); AutoPilot._hitIndex = 0;
 }
 
 /** A typical club track: groove, breakdown with a build-up, drop, short break, second drop. */
@@ -157,6 +158,9 @@ function simulate({ sections, bpm = 128, seed = 1, overrides = {}, observe = () 
             const level = ctx.section.energy;
             State.energySlow += (level - State.energySlow) * 0.05;
             State.energy = Math.min(1, State.energySlow * 0.85 + 0.15 * State.beat.pulse);
+            // The kick: on every beat of a groove (or every `kickEvery` beats), none in a breakdown.
+            const kickEvery = ctx.section.kickEvery ?? (isBreak(ctx.section.structure) ? 0 : 1);
+            State.hits.kick = State.beat.isBeat && kickEvery && ctx.beat % kickEvery === 0 ? 1 : 0;
             AutoPilot.update(events);
             observe(ctx, events);
         }
@@ -312,6 +316,27 @@ check('the prism sparkles in the last part of a build-up, briefly, and never wit
         if (longest > 2.2 * beatSteps) fail('prism-long', `${vibe} seed ${seed}: prism held for ${(longest / beatSteps).toFixed(1)} beats`);
         if (!inBuildup) fail('prism-buildup', `${vibe} seed ${seed}: no sparkle in the build-up`);
     });
+});
+
+check('the pace follows the drums: full on a four-on-the-floor, slow in half time and in breakdowns', () => {
+    for (const seed of SEEDS) {
+        const at = {};
+        simulate({
+            seed,
+            sections: [
+                { beats: 32, structure: 'FLOW', energy: 0.8, vibe: 'GROOVY' },
+                { beats: 32, structure: 'FLOW', energy: 0.8, vibe: 'GROOVY', kickEvery: 2 },
+                { beats: 32, structure: 'BREAK', energy: 0.35, vibe: 'CHILL' },
+                { beats: 32, structure: 'FLOW', energy: 0.8, vibe: 'GROOVY' }
+            ],
+            observe: (ctx) => { at[ctx.beat] = State.pace; }
+        });
+        const expect = (beat, lo, hi, what) => { if (!(at[beat] >= lo && at[beat] <= hi)) fail('pace', `seed ${seed}: pace ${at[beat].toFixed(2)} ${what}, expected ${lo}..${hi}`); };
+        expect(31, 0.95, 1, 'after 32 beats of four-on-the-floor');
+        expect(63, 0.5, 0.65, 'after 32 beats of half time');
+        expect(95, 0.5, 0.55, 'at the end of a breakdown');
+        expect(127, 0.95, 1, 'once the groove is back');
+    }
 });
 
 const passed = results.filter(Boolean).length;

@@ -31,6 +31,7 @@ export const Renderer = {
     _height: 0,
     gpu: null,            // the WebGL2 renderer
     _usingGpu: null,      // the WebGL2 canvas is the one showing
+    _paceDue: 0,          // steps the moving effects are owed (they run at State.pace)
 
     init() {
         this.canvas = document.getElementById('vj-canvas');
@@ -100,16 +101,25 @@ export const Renderer = {
         }
         renderShockwaves(grid, cols, rows);
 
-        renderEmbers(grid, cols, rows, layer.embers);
-        renderTraffic(grid, cols, rows, layer.traffic);
-        renderScan(grid, cols, rows, layer.scan);
-        renderRain(grid, cols, rows, layer.rain);
+        // The moving effects run at the pace of the drums: in a half-time or sparse stretch they skip steps,
+        // so they move and spawn more slowly. The drums, sonar (on the beat) and the filters keep every step.
+        this._paceDue += State.pace;
+        const paced = this._paceDue >= 1;
+        if (paced) this._paceDue -= 1;
+        if (paced) {
+            renderEmbers(grid, cols, rows, layer.embers);
+            renderTraffic(grid, cols, rows, layer.traffic);
+            renderScan(grid, cols, rows, layer.scan);
+            renderRain(grid, cols, rows, layer.rain);
+        }
         renderSonar(grid, cols, rows, layer.sonar);
-        renderBloom(grid, cols, rows, layer.bloom);
-        renderRunners(grid, cols, rows, layer.runners);
-        renderNoise(grid, cols, rows, layer.noise);
-        renderShred(grid, cols, rows, layer.shred);
-        renderGlitch(grid, cols, rows, layer.glitch);
+        if (paced) {
+            renderBloom(grid, cols, rows, layer.bloom);
+            renderRunners(grid, cols, rows, layer.runners);
+            renderNoise(grid, cols, rows, layer.noise);
+            renderShred(grid, cols, rows, layer.shred);
+            renderGlitch(grid, cols, rows, layer.glitch);
+        }
         renderCrosshair(grid, cols, rows, layer.crosshair);
         renderSparks(grid, cols, rows, layer.sparks);
         renderWarp(grid, cols, rows, layer.warp);

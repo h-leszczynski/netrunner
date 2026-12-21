@@ -59,9 +59,18 @@ export const SCENE_GRID = 8;      // scenes change on multiples of this many bea
 const WARMUP_BEATS = 128;         // early in a set, never change faster than every 64 beats
 export const DROP_COOLDOWN = 64;  // beats before another drop may trigger the full impact
 const ACCENT_BEATS = 1;           // a reactive accent stays on for this long...
-const ACCENT_REST_BEATS = 3;      // ...and the next one waits at least this long
+const ACCENT_REST_BEATS = 3;      // ...and the next one waits at least this long (longer when the pace is slow)
 const ACCENT_CHANCE = 0.5;        // chance of an accent on a beat of a loud passage (0.7 when aggressive)
 const STANDBY_SWAP_S = 8;
+
+// The pace: how busy the drums are, beat for beat. A half-time section, a slow track the clock reads at
+// double tempo, a sparse groove or a breakdown have fewer hits per beat than a four-on-the-floor groove,
+// and the effects slow down with them.
+const PACE_BEATS = 8;             // hits are counted over this many beats
+const PACE_SPARSE = 0.35;         // kicks per beat (a clap counts half) at or below which the pace is slowest...
+const PACE_FULL = 0.95;           // ...and at or above which it is full
+const PACE_MIN = 0.5;
+const PACE_QUIET = 0.3;           // under this slow energy the pace is the slowest, whatever the drums do
 
 // The glow: light bleeding around the cells, for the moments when the music opens up.
 const GLOW_BY_VIBE = { EUPHORIC: 1, GROOVY: 0.7 };   // how much, when the music is up (energy over GLOW_ENERGY)
@@ -106,6 +115,9 @@ export const AutoPilot = {
     _accent: null,             // effect currently fired as a short accent
     _accentOff: 0,
     _accentReady: 0,
+    _hits: 0,                  // kicks (and half the claps) since the last beat
+    _hitLog: new Float32Array(PACE_BEATS),
+    _hitIndex: 0,
     _beatPeak: 0,
     _peakAverage: 0.8,         // how high the energy normally peaks within a beat
 
@@ -131,6 +143,7 @@ export const AutoPilot = {
             else if (ev.type === 'drop') { if (State.autoMode) this._onDrop(); }
             else if (ev.type === 'structure') { if (State.autoMode) this._onStructure(ev); }
         }
+        this._pace(onBeat);
         this._standby();
         this._basePresence();
         this._accents(onBeat);
@@ -295,6 +308,27 @@ export const AutoPilot = {
         }
     },
 
+    /**
+     * How busy the drums are: kicks per beat over the last 8 beats (a clap counts half), from 0.5 when they
+     * are sparse or gone to 1 with a kick on every beat. The renderer runs the moving effects at this pace,
+     * and the accents come less often. Off the air (no live sound) it is 1.
+     */
+    _pace(onBeat) {
+        if (State.hits.kick > 0) this._hits += 1;
+        if (State.hits.clap > 0) this._hits += 0.5;
+        if (!onBeat) return;
+        this._hitLog[this._hitIndex] = Math.min(2, this._hits);
+        this._hitIndex = (this._hitIndex + 1) % PACE_BEATS;
+        this._hits = 0;
+        if (!State.liveMode) { State.pace = 1; return; }
+        let density = 0;
+        for (let i = 0; i < PACE_BEATS; i++) density += this._hitLog[i];
+        density /= PACE_BEATS;
+        let target = PACE_MIN + (1 - PACE_MIN) * Math.min(1, Math.max(0, (density - PACE_SPARSE) / (PACE_FULL - PACE_SPARSE)));
+        if (State.energySlow < PACE_QUIET) target = PACE_MIN;
+        State.pace += (target - State.pace) * 0.15;
+    },
+
     /** Motion speed follows the tempo, the mood and how much is going on. */
     _updateSpeed() {
         const bpm = State.beat.bpm;
@@ -370,7 +404,7 @@ export const AutoPilot = {
         const electric = State.onsets.hat > 0.9;
         let fire;
         if (accent || electric) fire = Math.random() < 0.65;
-        else fire = onBeat && State.energySlow > 0.7 && Math.random() < (hot ? 0.7 : ACCENT_CHANCE);
+        else fire = onBeat && State.energySlow > 0.7 && Math.random() < (hot ? 0.7 : ACCENT_CHANCE) * State.pace;
         if (!fire) return;
 
         const candidates = [...ACCENT_FILTERS];
@@ -388,7 +422,7 @@ export const AutoPilot = {
         const beat = 60 / State.beat.bpm;
         this._accent = winner;
         this._accentOff = t + ACCENT_BEATS * beat;
-        this._accentReady = t + ACCENT_REST_BEATS * beat;
+        this._accentReady = t + (ACCENT_REST_BEATS / State.pace) * beat;
     },
 
     /**
