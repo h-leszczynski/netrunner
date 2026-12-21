@@ -528,6 +528,11 @@ h1 {
 }
 
 /* The layer is currently visible */
+.fx-toggle:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
 .fx-toggle.active {
     border-color: rgba(0, 240, 255, 0.45);
     color: #a9e9ee;

@@ -7,7 +7,7 @@
  * and in every vibe, and the rules below are checked on every step.
  */
 import { State, FX_KEYS, fxInGroup, STEPS_PER_SECOND } from '../../js/state.js';
-import { AutoPilot, BLACKLIST, HEAVY, SCENE_GRID, DROP_COOLDOWN } from '../../js/logic/autopilot.js';
+import { AutoPilot, BLACKLIST, HEAVY, SCENE_GRID, DROP_COOLDOWN, SELF_DRIVEN } from '../../js/logic/autopilot.js';
 
 const BASE = fxInGroup('base');
 const FILLER = fxInGroup('filler');
@@ -64,6 +64,7 @@ function resetState() {
     AutoPilot.setAge = 0; AutoPilot.beatsSinceChange = 0; AutoPilot.pendingSceneChange = false; AutoPilot.dropCooldown = 0;
     AutoPilot._nextShuffle = 0; AutoPilot.scene = []; AutoPilot._accent = null; AutoPilot._accentOff = 0; AutoPilot._accentReady = 0;
     AutoPilot._beatPeak = 0; AutoPilot._peakAverage = 0.8;
+    AutoPilot._glowUntil = -1; AutoPilot._buildupFrom = -1;
 }
 
 /** A typical club track: groove, breakdown with a build-up, drop, short break, second drop. */
@@ -217,7 +218,7 @@ check('an effect outside the scene is only on while it is the current accent', (
         sections: CLUB_TRACK(vibe), seed,
         observe: (ctx) => {
             for (const key of FX_KEYS) {
-                if (BASE.includes(key) || State.layerTargets[key] !== 1) continue;
+                if (BASE.includes(key) || SELF_DRIVEN.includes(key) || State.layerTargets[key] !== 1) continue;
                 if (!AutoPilot.scene.includes(key) && AutoPilot._accent !== key) fail('stuck', `${vibe} seed ${seed}, beat ${ctx.beat}: ${key} left on`);
             }
         }
@@ -225,7 +226,7 @@ check('an effect outside the scene is only on while it is the current accent', (
 });
 
 check('a layer forced off never lights, not even on a drop or as an accent', () => {
-    const forced = { zap: -1, warp: -1, glitch: -1, sonar: -1 };
+    const forced = { zap: -1, warp: -1, glitch: -1, sonar: -1, glow: -1 };
     forEachRun((vibe, seed) => simulate({
         sections: CLUB_TRACK(vibe), seed, overrides: forced,
         observe: (ctx) => {
@@ -251,6 +252,44 @@ check(`the drop impact fires once, then waits ${DROP_COOLDOWN} beats`, () => {
             observe: (ctx) => { if (State.impact > 0) impacts.push(ctx.beat); }
         });
         if (impacts.join() !== '80,188') fail('impact', `seed ${seed}: impacts on beats ${impacts.join(', ') || 'none'}, expected 80 and 188`);
+    }
+});
+
+check('the glow is out in breakdowns and dark stretches, and full right after a drop', () => {
+    forEachRun((vibe, seed) => {
+        let dropAt = -1, peak = 0;
+        simulate({
+            sections: CLUB_TRACK(vibe), seed,
+            observe: (ctx, events) => {
+                if (events.some((ev) => ev.type === 'drop') && dropAt < 0) dropAt = ctx.beat;
+                const afterDrop = dropAt >= 0 && ctx.beat - dropAt < 16;
+                if (afterDrop) peak = Math.max(peak, State.layerCurrent.glow);
+                if (afterDrop || !events.some((ev) => ev.type === 'beat')) return;
+                const dark = State.currentVibe === 'DARK', inBreak = State.currentStructure === 'BREAK';
+                if ((dark || inBreak) && State.layerTargets.glow > 0) fail('glow-out', `${vibe} seed ${seed}, beat ${ctx.beat}: glow aimed at ${State.layerTargets.glow} in ${inBreak ? 'a breakdown' : 'DARK'}`);
+            }
+        });
+        if (peak < 0.9) fail('glow-drop', `${vibe} seed ${seed}: glow only reached ${peak.toFixed(2)} after the drop`);
+    });
+});
+
+check('the glow comes up in loud euphoric stretches and through a build-up', () => {
+    for (const seed of SEEDS) {
+        let loud = 0, rising = 0;
+        simulate({
+            seed,
+            sections: [
+                { beats: 64, structure: 'FLOW', energy: 0.85, vibe: 'EUPHORIC' },
+                { beats: 16, structure: 'BREAK', energy: 0.35, vibe: 'CHILL' },
+                { beats: 16, structure: 'BUILDUP', energy: 0.55, vibe: 'CHILL' }
+            ],
+            observe: (ctx) => {
+                if (ctx.beat === 63) loud = State.layerCurrent.glow;
+                if (ctx.beat === 95) rising = State.layerCurrent.glow;
+            }
+        });
+        if (loud < 0.8) fail('glow-euphoric', `seed ${seed}: glow ${loud.toFixed(2)} after 64 loud euphoric beats`);
+        if (rising < 0.4) fail('glow-buildup', `seed ${seed}: glow ${rising.toFixed(2)} at the end of a 16-beat build-up`);
     }
 });
 

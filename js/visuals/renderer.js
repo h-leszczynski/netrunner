@@ -5,6 +5,8 @@
  *   draw()  paint the grid (once per frame, only if something stepped)
  *
  * Keeping the two apart is what makes the picture behave the same on a 60, 120 or 144 Hz display.
+ * Where WebGL2 works the grid is drawn on the graphics card (glRenderer.js), which can add the glow of
+ * the GLOW layer; elsewhere it is drawn on a 2D canvas, the same picture without the glow.
  */
 import { State } from '../state.js';
 import { Cell } from './agents.js';
@@ -13,6 +15,7 @@ import { renderEmbers, renderRain, renderNoise, resetAtmospheric } from './effec
 import { renderScan, renderTraffic, renderRunners, resetKinetic } from './effects/Kinetic.js';
 import { renderSonar, renderBloom, triggerShockwave, renderShockwaves, renderCrosshair, renderSparks, resetReactive } from './effects/Reactive.js';
 import { renderShred, renderGlitch, renderWarp, renderInverse, renderPrism, renderZap } from './effects/Disruptive.js';
+import { createGlRenderer } from './glRenderer.js';
 
 const MAX_PIXEL_RATIO = 2;       // sharp on Retina without quadrupling the work on denser screens
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -26,11 +29,15 @@ export const Renderer = {
     grid: [],
     _width: 0,
     _height: 0,
+    gpu: null,            // the WebGL2 renderer
+    _usingGpu: null,      // the WebGL2 canvas is the one showing
 
     init() {
         this.canvas = document.getElementById('vj-canvas');
         if (!this.canvas) throw new Error('Canvas #vj-canvas not found');
         this.ctx = this.canvas.getContext('2d');
+        this.gpu = createGlRenderer();
+        State.glowAvailable = this.gpu.init(this.canvas.parentElement);
         Colors.init();
         window.addEventListener('resize', () => this.resize());
         this.resize();
@@ -47,6 +54,7 @@ export const Renderer = {
         this.canvas.style.width = this._width + 'px';
         this.canvas.style.height = this._height + 'px';
         this.ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        this.gpu.resize(this._width, this._height, ratio);
 
         const size = Number(State.gridResolution);
         this.cellSize = size > 4 ? size : 30;
@@ -120,16 +128,29 @@ export const Renderer = {
 
     /** Paint the grid. */
     draw() {
+        const size = this.cellSize, cols = this.cols, rows = this.rows, gain = State.master;
+        let gpu = this.gpu.ready;
+        if (gpu !== this._usingGpu) this._show(gpu);
+        if (gpu && !this.gpu.draw(this.grid, cols, rows, size, gain, clamp01(State.layerCurrent.glow))) {
+            this._show(false);                                // the graphics card let go of the context
+            gpu = false;
+        }
+        if (gpu) return;
         const ctx = this.ctx;
-        if (!ctx) return;
         ctx.globalCompositeOperation = 'source-over';
         ctx.clearRect(0, 0, this._width, this._height);
-        ctx.globalCompositeOperation = 'lighter';             // overlapping cells add up: glow
-        const size = this.cellSize, cols = this.cols, rows = this.rows;
+        ctx.globalCompositeOperation = 'lighter';             // overlapping cells add up
         for (let x = 0; x < cols; x++) {
             const column = this.grid[x];
-            for (let y = 0; y < rows; y++) column[y].draw(ctx, size, cols);
+            for (let y = 0; y < rows; y++) column[y].draw(ctx, size, cols, gain);
         }
         ctx.globalCompositeOperation = 'source-over';
+    },
+
+    /** Show the WebGL2 canvas or the 2D one. */
+    _show(gpu) {
+        this._usingGpu = gpu;
+        if (this.gpu.canvas) this.gpu.canvas.style.display = gpu ? 'block' : 'none';
+        this.canvas.style.display = gpu ? 'none' : 'block';
     }
 };

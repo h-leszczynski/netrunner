@@ -11,6 +11,7 @@ import { AutoPilot } from '../logic/autopilot.js';
 
 const LIVE_HINT = 'Pick the tab that is playing and turn on "Also share tab audio".';
 const $ = (id) => document.getElementById(id);
+const NO_GLOW_HELP = "This browser can't draw on the graphics card (WebGL2), so there is no glow here.";
 const LISTENING = 'Listening. The beat clock locks on in a few seconds.';
 // The effects panel: groups as the autopilot uses them (state.js), names as shown.
 const FX_GROUPS = [['base', 'Drums'], ['rhythm', 'Rhythm'], ['transition', 'Transition'], ['filler', 'Fillers'], ['filter', 'Filters']];
@@ -18,7 +19,7 @@ const FX_NAMES = {
     shockwave: ['Shockwave', 'kick'], crosshair: ['Crosshair', 'clap'], sparks: ['Sparks', 'hi-hat'],
     rain: ['Rain'], traffic: ['Traffic'], scan: ['Scan'], glitch: ['Glitch'], inverse: ['Inverse'], shred: ['Shred'],
     noise: ['Noise'], embers: ['Embers'], runners: ['Runners'], bloom: ['Bloom'], sonar: ['Sonar'],
-    warp: ['Warp'], prism: ['Prism'], zap: ['Zap']
+    warp: ['Warp'], prism: ['Prism'], zap: ['Zap'], glow: ['Glow']
 };
 const FX_LEGEND = {
     auto: 'AUTO is on: a click cycles auto → ON (forced) → OFF (forced) → auto.',
@@ -295,6 +296,10 @@ export const Controls = {
             container.append(box);
         }
         for (const key of FX_KEYS) if (!this._fx[key]) console.warn(`[Controls] effect "${key}" has no group in the panel`);
+        if (!State.glowAvailable && this._fx.glow) {
+            this._fx.glow.button.disabled = true;
+            this._fx.glow.button.title = NO_GLOW_HELP;
+        }
     },
 
     /** While live, say so when nothing can be heard: a paused tab, or a tab shared without its audio. */

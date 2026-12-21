@@ -21,13 +21,14 @@ export class Cell {
         }
     }
 
-    draw(ctx, cellSize, cols) {
+    /** @param {number} gain  master brightness, 0..1 */
+    draw(ctx, cellSize, cols, gain = 1) {
         if (this.brightness <= 0.05) return;
         // Fade the outer columns so the grid does not end in a hard edge
         let fade = 1;
         if (this.x === 0 || this.x === cols - 1) fade = 0.2;
         else if (this.x === 1 || this.x === cols - 2) fade = 0.5;
-        const opacity = this.brightness * fade;
+        const opacity = this.brightness * fade * gain;
         if (opacity <= 0.05) return;
 
         const c = this.color;

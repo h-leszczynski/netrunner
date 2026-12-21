@@ -15,6 +15,10 @@ const RHYTHM = fxInGroup('rhythm');
 const TRANSITION = fxInGroup('transition');
 const FILLER = fxInGroup('filler');
 const FILTER = fxInGroup('filter');
+/** Layers with a rule of their own: a scene change leaves them alone. */
+export const SELF_DRIVEN = ['glow'];
+/** The filters a short accent may fire. */
+const ACCENT_FILTERS = ['warp', 'prism', 'zap'];
 
 /** Pairs that must not run together. (Exported, with the other rules below, for tools/bench/test-autopilot.mjs.) */
 export const BLACKLIST = [
@@ -59,6 +63,14 @@ const ACCENT_REST_BEATS = 3;      // ...and the next one waits at least this lon
 const ACCENT_CHANCE = 0.5;        // chance of an accent on a beat of a loud passage (0.7 when aggressive)
 const STANDBY_SWAP_S = 8;
 
+// The glow: light bleeding around the cells, for the moments when the music opens up.
+const GLOW_BY_VIBE = { EUPHORIC: 1, GROOVY: 0.7 };   // how much, when the music is up (energy over GLOW_ENERGY)
+const GLOW_ENERGY = { EUPHORIC: 0.5, GROOVY: 0.65 };
+const GLOW_AFTER_DROP = 16;       // beats of full glow after a drop
+const GLOW_BUILDUP_BEATS = 16;    // a build-up brings the glow up over this many beats...
+const GLOW_BUILDUP_MAX = 0.8;     // ...to this much
+const GLOW_IN = 0.012, GLOW_OUT = 0.006, GLOW_DROP_IN = 0.08;   // fader speeds: it comes and goes slowly
+
 function shuffle(list) {
     for (let i = list.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -76,6 +88,8 @@ export const AutoPilot = {
     dropCooldown: 0,
     _nextShuffle: 0,
     scene: [],                 // effects the current scene switched on (a subset of the deck)
+    _glowUntil: -1,            // beat count until which a drop keeps the glow full
+    _buildupFrom: -1,          // beat count when the current build-up began
     _accent: null,             // effect currently fired as a short accent
     _accentOff: 0,
     _accentReady: 0,
@@ -86,6 +100,7 @@ export const AutoPilot = {
     start() {
         this.setAge = 0;
         this.dropCooldown = 0;
+        this._glowUntil = this._buildupFrom = -1;
         this.shuffleDeck();
         this.applyScene();
     },
@@ -105,6 +120,7 @@ export const AutoPilot = {
         this._standby();
         this._basePresence();
         this._accents(onBeat);
+        if (onBeat) this._glow();
         this._faders();
     },
 
@@ -195,7 +211,7 @@ export const AutoPilot = {
             active.push(fx);
             if (!filter) count++;
         }
-        for (const key of FX_KEYS) this._setTarget(key, active.includes(key) ? 1 : 0);
+        for (const key of FX_KEYS) if (!SELF_DRIVEN.includes(key)) this._setTarget(key, active.includes(key) ? 1 : 0);
         this.scene = active;
         this.beatsSinceChange = 0;
         this.pendingSceneChange = false;
@@ -243,6 +259,7 @@ export const AutoPilot = {
         this.applyScene();
         // Instant accents on top of the new scene. They are set on `current`, so they fade out by themselves.
         State.impact = 1;
+        this._glowUntil = State.beat.count + GLOW_AFTER_DROP;
         for (const key of ['zap', 'warp']) {
             if (State.layerOverrides[key] === -1) continue;
             State.layerCurrent[key] = Math.max(State.layerCurrent[key], 0.8);
@@ -251,6 +268,7 @@ export const AutoPilot = {
     },
 
     _onStructure(ev) {
+        if (ev.to === 'BUILDUP') this._buildupFrom = State.beat.count;
         const intoBreak = ev.to === 'BREAK' && ev.from !== 'BUILDUP' && ev.from !== 'IDLE';
         const building = ev.to === 'BUILDUP';
         const kickBack = ev.to === 'FLOW' && isBreak(ev.from);
@@ -340,7 +358,7 @@ export const AutoPilot = {
         else fire = onBeat && State.energySlow > 0.7 && Math.random() < (hot ? 0.7 : ACCENT_CHANCE);
         if (!fire) return;
 
-        const candidates = [...FILTER];
+        const candidates = [...ACCENT_FILTERS];
         if (electric) candidates.push('zap', 'zap', 'zap');
         if (hot) {
             candidates.push('glitch');
@@ -355,6 +373,23 @@ export const AutoPilot = {
         this._accent = winner;
         this._accentOff = t + ACCENT_BEATS * beat;
         this._accentReady = t + ACCENT_REST_BEATS * beat;
+    },
+
+    /**
+     * The glow follows how open the music is: up in euphoric and groovy stretches with the energy up, rising
+     * through a build-up, full for a while after a drop; out in breakdowns and in dark stretches.
+     */
+    _glow() {
+        if (!State.autoMode) return;
+        const beat = State.beat.count, structure = State.currentStructure, vibe = State.currentVibe;
+        let target = 0;
+        if (beat < this._glowUntil) target = 1;
+        else if (structure === 'BUILDUP') target = GLOW_BUILDUP_MAX * Math.min(1, (beat - this._buildupFrom) / GLOW_BUILDUP_BEATS);
+        else if (structure !== 'BREAK' && GLOW_BY_VIBE[vibe] && State.energySlow > GLOW_ENERGY[vibe]) target = GLOW_BY_VIBE[vibe];
+        const now = State.layerTargets.glow;
+        if (Math.abs(target - now) < 0.02) return;
+        State.layerTargets.glow = target;
+        State.layerSpeeds.glow = beat < this._glowUntil ? GLOW_DROP_IN : target > now ? GLOW_IN : GLOW_OUT;
     },
 
     _faders() {

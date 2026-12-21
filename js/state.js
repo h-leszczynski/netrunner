@@ -15,7 +15,7 @@
  *             rhythm     cyclic, pattern-based motion
  *             transition bridge between scenes
  *             filler     atmosphere and texture
- *             filter     global modifier (short accents)
+ *             filter     global modifier (accents, and the glow)
  *   speed : default fader speed (fraction of the remaining distance covered per step)
  */
 export const FX = Object.freeze([
@@ -35,7 +35,8 @@ export const FX = Object.freeze([
     { key: 'sonar', group: 'filler', speed: 0.05 },
     { key: 'warp', group: 'filter', speed: 0.1 },
     { key: 'prism', group: 'filter', speed: 0.1 },
-    { key: 'zap', group: 'filter', speed: 0.9 }
+    { key: 'zap', group: 'filter', speed: 0.9 },
+    { key: 'glow', group: 'filter', speed: 0.01 }
 ]);
 
 export const FX_KEYS = Object.freeze(FX.map((fx) => fx.key));
@@ -92,5 +93,9 @@ export const State = {
     layerSpeeds: perLayer((fx) => fx.speed),
     layerOverrides: perLayer(0),    // 0 = auto, 1 = forced on, -1 = forced off
     autoDeck: [],                   // effects the current scene may use
-    globalSpeed: 0.4                // motion speed of the effects (1 = 120 BPM)
+    globalSpeed: 0.4,               // motion speed of the effects (1 = 120 BPM)
+
+    // ---- picture ----
+    master: 1,                      // brightness of the whole picture, 0..1
+    glowAvailable: false            // the graphics card can draw the glow (WebGL2)
 };
