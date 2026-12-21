@@ -108,7 +108,7 @@ h1 {
 
 .subtitle {
     font-size: 9px;
-    color: #444;
+    color: #808080;
     letter-spacing: 1px;
     text-transform: uppercase;
     font-weight: 600;
@@ -193,7 +193,7 @@ h1 {
 }
 
 .mon-label {
-    color: #555;
+    color: #8a8a8a;
     font-weight: bold;
     margin-right: 5px;
 }
@@ -210,7 +210,7 @@ h1 {
 
 /* The tempo while the clock is free-running (not locked to the music) */
 #mon-bpm.unlocked {
-    color: #555;
+    color: #8a8a8a;
 }
 
 /* === LIVE BUTTON === */
@@ -250,8 +250,8 @@ h1 {
 }
 
 .btn-live {
-    background: #ff0055;
-    border-color: #ff0055;
+    background: #e0004a;                /* white text on it: 4.9:1 */
+    border-color: #e0004a;
     color: #fff;
     width: 100%;
     font-size: 12px;
@@ -261,7 +261,7 @@ h1 {
 }
 
 .btn-live:hover {
-    background: #ff2b70;
+    background: #ea0050;
 }
 
 .btn-live:disabled {
@@ -272,7 +272,7 @@ h1 {
 /* While capturing: inverted, so "stop" does not look like "start" */
 .btn-live.active {
     background: #1a0008;
-    color: #ff0055;
+    color: #ff2a6a;
 }
 
 .live-status {
@@ -280,7 +280,7 @@ h1 {
     min-height: 12px;
     font-size: 10px;
     line-height: 1.4;
-    color: #777;
+    color: #919191;
 }
 
 .live-status.ok {
@@ -342,7 +342,7 @@ h1 {
     height: 34px;
     background: transparent;
     border: 1px solid #333;
-    color: #666;
+    color: #9a9a9a;
     padding: 0 8px;
     font-size: 10px;
     font-weight: bold;
@@ -475,7 +475,7 @@ h1 {
     font-size: 9px;
     text-transform: uppercase;
     text-align: left;
-    color: #777;
+    color: #9a9a9a;
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -569,7 +569,7 @@ h1 {
     font-size: 24px;
     line-height: 1;
     cursor: pointer;
-    color: #666;
+    color: #9a9a9a;
     background: none;
     border: 0;
     padding: 0 4px;
