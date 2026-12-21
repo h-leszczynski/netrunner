@@ -66,10 +66,7 @@ export function renderInverse(grid, cols, rows, w) {
     }
 }
 
-/**
- * A sparkle over what is lit: a band of light sweeps across the grid and turns the cells it crosses
- * towards white, the cells breathe in size, and a few catch a rainbow hue.
- */
+/** Lit cells breathe in size and scatter into random rainbow hues. */
 export function renderPrism(grid, cols, rows, w) {
     if (w <= 0.01) return;
     const time = State.time * 5;
@@ -77,15 +74,8 @@ export function renderPrism(grid, cols, rows, w) {
         for (let y = 0; y < rows; y++) {
             const cell = grid[x][y];
             if (cell.brightness <= 0.05) continue;
-            const wave = Math.sin(time + x * 0.1 + y * 0.1);
-            cell.scale = Math.max(0.5, 1 + wave * w * 0.5);
-            const band = Math.sin(time * 0.8 - (x + y) * 0.25);
-            if (band > 0.6) {
-                const lift = ((band - 0.6) / 0.4) * w;
-                const c = cell.color, k = lift * 0.7;
-                cell.color = { r: c.r + (255 - c.r) * k, g: c.g + (255 - c.g) * k, b: c.b + (255 - c.b) * k };
-                if (cell.brightness < 0.5 + 0.5 * lift) cell.brightness = 0.5 + 0.5 * lift;
-            } else if (Math.random() < w * 0.05) cell.color = Colors.hsl(Math.random() * 360, 1, 0.6);
+            cell.scale = Math.max(0.5, 1 + Math.sin(time + x * 0.1 + y * 0.1) * w * 0.5);
+            if (Math.random() < w * 0.1) cell.color = Colors.hsl(Math.random() * 360, 1, 0.6);
         }
     }
 }

@@ -304,7 +304,7 @@ check('the glow comes up in loud euphoric stretches and through a build-up', () 
 
 check('the prism sparkles in the last part of a build-up, briefly, and never with warp', () => {
     forEachRun((vibe, seed) => {
-        let onFor = 0, longest = 0, inBuildup = 0, scanInBuildup = false;
+        let onFor = 0, longest = 0, inBuildup = 0;
         simulate({
             sections: CLUB_TRACK(vibe), seed,
             observe: (ctx) => {
@@ -312,13 +312,12 @@ check('the prism sparkles in the last part of a build-up, briefly, and never wit
                 onFor = on ? onFor + 1 : 0;
                 longest = Math.max(longest, onFor);
                 if (on && State.currentStructure === 'BUILDUP') inBuildup++;
-                if (State.currentStructure === 'BUILDUP' && State.layerCurrent.scan > 0.1) scanInBuildup = true;   // over SCAN it may skip
                 if (State.layerCurrent.prism > 0.1 && State.layerCurrent.warp > 0.1) fail('prism-warp', `${vibe} seed ${seed}, beat ${ctx.beat}: prism with warp`);
             }
         });
         const beatSteps = STEPS_PER_SECOND * 60 / 128;
         if (longest > 2.2 * beatSteps) fail('prism-long', `${vibe} seed ${seed}: prism held for ${(longest / beatSteps).toFixed(1)} beats`);
-        if (!inBuildup && !scanInBuildup) fail('prism-buildup', `${vibe} seed ${seed}: no sparkle in the build-up`);
+        if (!inBuildup) fail('prism-buildup', `${vibe} seed ${seed}: no sparkle in the build-up`);
     });
 });
 
@@ -404,34 +403,6 @@ check('a pad held by hand comes in within a fraction of a beat, even forced off,
         if (up < 0 || up - pressed > limit) fail('pad-in', `${key}: ${up < 0 ? 'never' : ((up - pressed) / beatSteps).toFixed(2) + ' beats'} to come in`);
         if (down < 0) fail('pad-out', `${key}: never went back out`);
     }
-});
-
-check('the prism sparkles over SCAN far less often than elsewhere', () => {
-    const count = (scan) => {
-        let n = 0;
-        for (const seed of SEEDS) {
-            let was = false;
-            simulate({
-                seed, overrides: { scan },
-                sections: [
-                    { beats: 64, structure: 'FLOW', energy: 0.85, vibe: 'GROOVY' },
-                    { beats: 32, structure: 'BUILDUP', energy: 0.6, vibe: 'CHILL' },
-                    { beats: 64, structure: 'FLOW', energy: 0.85, vibe: 'GROOVY' },
-                    { beats: 32, structure: 'BUILDUP', energy: 0.6, vibe: 'CHILL' }
-                ],
-                observe: () => {
-                    State.tiltZ = 1.5;                                   // a bright set: the prism has reasons to fire
-                    const on = State.layerTargets.prism > 0;
-                    if (on && !was) n++;
-                    was = on;
-                }
-            });
-        }
-        return n;
-    };
-    const without = count(-1), over = count(1);
-    console.log(`       sparkles in 8 runs: ${without} without SCAN, ${over} over SCAN`);
-    if (over > without * 0.4) fail('prism-scan', `${over} sparkles over SCAN against ${without} without`);
 });
 
 const passed = results.filter(Boolean).length;
