@@ -51,6 +51,7 @@ export const State = {
     // ---- modes ----
     liveMode: false,            // audio is being captured
     autoMode: false,            // the autopilot chooses the effects
+    hold: false,                // HOLD is pressed: the scene on screen stays
     warmup: false,              // warm-up mode, for the start of the night: chosen by the operator only
     standby: true,              // idle animation (nothing playing, nothing touched yet)
     uiVisible: true,
@@ -93,6 +94,7 @@ export const State = {
     layerCurrent: perLayer(0),
     layerSpeeds: perLayer((fx) => fx.speed),
     layerOverrides: perLayer(0),    // 0 = auto, 1 = forced on, -1 = forced off
+    layerHeld: perLayer(false),     // a pad is held down: the layer is on until it is let go
     autoDeck: [],                   // effects the current scene may use
     globalSpeed: 0.4,               // motion speed of the effects (1 = 120 BPM)
     pace: 1,                        // 0.5..1: how busy the drums are; the moving effects run at this pace

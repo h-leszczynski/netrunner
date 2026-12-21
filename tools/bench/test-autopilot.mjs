@@ -66,7 +66,9 @@ function resetState() {
     AutoPilot._beatPeak = 0; AutoPilot._peakAverage = 0.8;
     AutoPilot._glowUntil = -1; AutoPilot._buildupFrom = -1;
     AutoPilot._prismOff = 0; AutoPilot._prismReady = 0; AutoPilot._trebleAverage = 0; AutoPilot._hats = 0;
-    State.tiltZ = 0; State.pace = 1; State.master = 1; State.warmup = false;
+    State.tiltZ = 0; State.pace = 1; State.master = 1; State.warmup = false; State.hold = false;
+    for (const key of FX_KEYS) State.layerHeld[key] = false;
+    AutoPilot._released = {};
     AutoPilot._hits = 0; AutoPilot._hitLog.fill(0); AutoPilot._hitIndex = 0;
 }
 
@@ -361,6 +363,45 @@ check('warm-up: gentle effects only, two at a time, no impact at a drop, a soft 
             }
         });
     });
+});
+
+check('HOLD keeps the scene through a breakdown and a drop; it changes on the next phrase after the release', () => {
+    forEachRun((vibe, seed) => {
+        let held = null, releasedAt = -1, changedAt = -1, changedOn = -1;
+        simulate({
+            sections: CLUB_TRACK(vibe), seed,
+            observe: (ctx, events) => {
+                if (!events.some((ev) => ev.type === 'beat')) return;
+                if (ctx.beat === 90) { State.hold = true; held = [...AutoPilot.scene]; }
+                if (ctx.beat > 90 && State.hold && AutoPilot.scene.join() !== held.join()) fail('hold', `${vibe} seed ${seed}, beat ${ctx.beat}: scene changed while held`);
+                if (ctx.beat === 150) { State.hold = false; releasedAt = 150; }
+                if (releasedAt > 0 && changedAt < 0 && AutoPilot.scene.join() !== held.join()) { changedAt = ctx.beat; changedOn = State.beat.phraseBeat; }
+            }
+        });
+        if (changedAt < 0) fail('hold-release', `${vibe} seed ${seed}: no new scene after the release`);
+        else if (changedAt - releasedAt > SCENE_GRID || changedOn % SCENE_GRID !== 0) fail('hold-release', `${vibe} seed ${seed}: new scene on beat ${changedAt} (phrase beat ${changedOn})`);
+    });
+});
+
+check('a pad held by hand comes in within a fraction of a beat, even forced off, and goes back when let go', () => {
+    const beatSteps = STEPS_PER_SECOND * 60 / 128;
+    for (const key of ['warp', 'glow', 'noise', 'sonar']) {
+        let up = -1, down = -1, pressed = -1, letGo = -1;
+        simulate({
+            sections: [{ beats: 32, structure: 'FLOW', energy: 0.8, vibe: 'DARK' }],
+            overrides: { [key]: -1 },
+            observe: (ctx) => {
+                const step = Math.round(State.time * STEPS_PER_SECOND);
+                if (ctx.beat === 8 && pressed < 0) { pressed = step; State.layerHeld[key] = true; }
+                if (pressed > 0 && up < 0 && State.layerCurrent[key] >= 0.95) up = step;
+                if (ctx.beat === 16 && letGo < 0) { letGo = step; State.layerHeld[key] = false; }
+                if (letGo > 0 && down < 0 && State.layerCurrent[key] === 0) down = step;
+            }
+        });
+        const limit = (key === 'warp' || key === 'glow' ? 0.25 : 0.5) * beatSteps + 2;
+        if (up < 0 || up - pressed > limit) fail('pad-in', `${key}: ${up < 0 ? 'never' : ((up - pressed) / beatSteps).toFixed(2) + ' beats'} to come in`);
+        if (down < 0) fail('pad-out', `${key}: never went back out`);
+    }
 });
 
 const passed = results.filter(Boolean).length;

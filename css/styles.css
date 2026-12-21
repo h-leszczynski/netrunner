@@ -634,6 +634,63 @@ h1 {
     border-color: #6b4a00;
 }
 
+/* HOLD while pressed */
+.btn-hold.held {
+    background: #2a0010;
+    color: #ff2a6a;
+    border-color: #ff2a6a;
+    box-shadow: 0 0 14px rgba(255, 42, 106, 0.4);
+}
+
+.btn-hold.held kbd {
+    color: #ff2a6a;
+    border-color: #6b0f2c;
+}
+
+.pad-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.pad-title {
+    font-size: 9px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #8a8a8a;
+}
+
+.pads {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.btn-pad {
+    height: 30px;
+    padding: 0 7px;
+    font-size: 9px;
+    letter-spacing: 0.5px;
+}
+
+.btn-pad.held {
+    background: #00262a;
+    color: #00f0ff;
+    border-color: #00f0ff;
+    box-shadow: 0 0 12px rgba(0, 240, 255, 0.35);
+}
+
+.btn-pad.held kbd {
+    color: #00f0ff;
+    border-color: #0b4d52;
+}
+
+.btn-pad:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
 /* === MODALS === */
 .modal {
     position: fixed;

@@ -8,7 +8,7 @@
  *
  * It only reads State (written by the Analysis) and reacts to the events of each step.
  */
-import { State, FX_KEYS, fxInGroup } from '../state.js';
+import { State, FX_KEYS, fxInGroup, STEPS_PER_SECOND } from '../state.js';
 import { Analysis } from '../audio/analysis.js';
 
 const RHYTHM = fxInGroup('rhythm');
@@ -74,6 +74,12 @@ const WARMUP_PACE = 0.75;         // the moving effects run at most at this pace
 const WARMUP_GLOW = 0.5;          // the glow goes at most this high
 const WARMUP_MASTER = 0.8;        // brightness of the whole picture
 
+// Pads played live (held by hand). They come in within a fraction of a beat and go out as the autopilot
+// takes them out.
+export const PAD_KEYS = ['warp', 'prism', 'zap', 'glow', 'noise', 'embers', 'runners', 'bloom', 'sonar'];
+const PAD_IN_BEATS = { filter: 0.25, filler: 0.5 };
+const GLOW_PAD_OUT = 0.03;        // the glow's own fade-out (GLOW_OUT) takes ~15 s: too long after a pad, ~3 s here
+
 // The pace: how busy the drums are, beat for beat. A half-time section, a slow track the clock reads at
 // double tempo, a sparse groove or a breakdown have fewer hits per beat than a four-on-the-floor groove,
 // and the effects slow down with them.
@@ -126,6 +132,7 @@ export const AutoPilot = {
     _accent: null,             // effect currently fired as a short accent
     _accentOff: 0,
     _accentReady: 0,
+    _released: {},             // pads let go whose layer is still on its way back
     _hits: 0,                  // kicks (and half the claps) since the last beat
     _hitLog: new Float32Array(PACE_BEATS),
     _hitIndex: 0,
@@ -251,6 +258,9 @@ export const AutoPilot = {
     // ------------------------------------------------------------------ scene
 
     applyScene() {
+        // HOLD: the scene on screen stays. The deck keeps being chosen; the change waits for the next phrase
+        // boundary after the release.
+        if (State.hold) { this.pendingSceneChange = true; return; }
         const deck = State.autoDeck.length ? State.autoDeck : FALLBACK_DECK;
         // How many non-filter effects may run at once
         const limit = State.warmup ? WARMUP_LIMIT : State.autoComplexity < 0.35 ? 2 : State.autoComplexity < 0.75 ? 3 : 4;
@@ -510,12 +520,35 @@ export const AutoPilot = {
         this._prismReady = t + (lateBuildup ? 4 : PRISM_REST_BEATS) * beat;
     },
 
+    /** How fast a pad's layer comes in: to 95% within a fraction of a beat. */
+    _padIn(key) {
+        const beats = FILTER.includes(key) ? PAD_IN_BEATS.filter : PAD_IN_BEATS.filler;
+        const steps = Math.max(1, beats * (60 / State.beat.bpm) * STEPS_PER_SECOND);
+        return 1 - Math.pow(0.05, 1 / steps);
+    },
+
+    /** How fast a pad's layer goes out once released: the autopilot's own speed for that layer. */
+    _padOut(key) {
+        if (key === 'glow') return GLOW_PAD_OUT;
+        if (key === 'prism') return PRISM_OUT;
+        if (FILTER.includes(key)) return 0.3;                 // as an accent ends
+        return 0.02;                                          // as a scene lets a layer go
+    },
+
     _faders() {
         const manual = !State.autoMode && !State.standby;
         for (const key of FX_KEYS) {
             const override = State.layerOverrides[key];
             let target = State.layerTargets[key], speed = State.layerSpeeds[key];
-            if (override === 1) { target = 1; speed = Math.max(0.1, speed); }
+            if (State.layerHeld[key]) {                       // a pad held by hand wins over everything
+                target = 1; speed = this._padIn(key);
+                this._released[key] = true;
+            } else if (this._released[key]) {
+                speed = this._padOut(key);
+                if (override === 1) target = 1;
+                else if (override === -1 || manual) target = 0;
+                if (State.layerCurrent[key] === target) this._released[key] = false;
+            } else if (override === 1) { target = 1; speed = Math.max(0.1, speed); }
             else if (override === -1) { target = 0; speed = Math.max(0.1, speed); }
             else if (manual) target = 0;                      // manual mode: only what is switched on by hand
             const current = State.layerCurrent[key];

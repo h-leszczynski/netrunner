@@ -83,8 +83,19 @@
 
         <div class="perform-row" id="performRow" role="group" aria-label="Perform">
             <div class="perform-modes">
+                <button type="button" id="btnHold" class="btn-perform btn-hold" aria-pressed="false" aria-keyshortcuts="Space"
+                    title="Hold: the scene on screen stays while you hold it; the effects keep playing (Space)">HOLD <kbd>Space</kbd></button>
                 <button type="button" id="btnWarmup" class="btn-perform btn-warmup" aria-pressed="false" aria-keyshortcuts="U"
                     title="Warm-up: few, gentle effects, slower and a little dimmer, for the start of the night (U)">WARM-UP <kbd>U</kbd></button>
+            </div>
+            <!-- Pads: on while held. Filled by js/ui/controls.js -->
+            <div class="pad-group" role="group" aria-labelledby="padFiltersTitle">
+                <span class="pad-title" id="padFiltersTitle">Filters</span>
+                <div class="pads" id="padsFilter"></div>
+            </div>
+            <div class="pad-group" role="group" aria-labelledby="padFillersTitle">
+                <span class="pad-title" id="padFillersTitle">Fillers</span>
+                <div class="pads" id="padsFiller"></div>
             </div>
         </div>
 
@@ -160,6 +171,19 @@
                         one shows how strong it is right now.</p>
                     <p>With AUTO on, a click cycles: <em>auto &rarr; ON (forced) &rarr; OFF (forced) &rarr; auto</em>.
                         With AUTO off, a click turns an effect on or off.</p>
+                </section>
+
+                <section class="info-section">
+                    <h3>Playing Live</h3>
+                    <p>Hold <strong>HOLD</strong> (or <strong>Space</strong>) to keep the scene on screen: the effects
+                        keep playing and the pilot keeps choosing, but nothing changes until you let go. The next scene
+                        then comes on the next phrase.</p>
+                    <p>The pads are on while you hold them, with the mouse or the keys:
+                        filters <strong>Q</strong> warp, <strong>W</strong> prism, <strong>E</strong> zap,
+                        <strong>R</strong> glow; fillers <strong>A</strong> noise, <strong>S</strong> embers,
+                        <strong>D</strong> runners, <strong>F</strong> bloom, <strong>G</strong> sonar. Several keys can
+                        be held at once. An effect comes in within a fraction of a beat and goes out as the pilot would
+                        take it out.</p>
                 </section>
 
                 <section class="info-section">

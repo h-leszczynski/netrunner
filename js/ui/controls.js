@@ -7,7 +7,7 @@
 import { State, FX_KEYS, fxInGroup } from '../state.js';
 import { AudioInput } from '../audio/audioInput.js';
 import { Analysis } from '../audio/analysis.js';
-import { AutoPilot } from '../logic/autopilot.js';
+import { AutoPilot, PAD_KEYS } from '../logic/autopilot.js';
 
 const LIVE_HINT = 'Pick the tab that is playing and turn on "Also share tab audio".';
 const $ = (id) => document.getElementById(id);
@@ -25,6 +25,12 @@ const FX_LEGEND = {
     auto: 'AUTO is on: a click cycles auto → ON (forced) → OFF (forced) → auto.',
     manual: 'AUTO is off: a click turns an effect on or off.'
 };
+// Pads played live, and their keys (by place on the keyboard: event.code). HOLD is Space.
+const PAD_CODES = {
+    warp: 'KeyQ', prism: 'KeyW', zap: 'KeyE', glow: 'KeyR',
+    noise: 'KeyA', embers: 'KeyS', runners: 'KeyD', bloom: 'KeyF', sonar: 'KeyG'
+};
+const HOLD_CODE = 'Space';
 // The analysis calls it silence after 1.5 s below -70 dB. After this many more seconds the status line says so.
 const SILENCE_WARNING_S = 3;
 
@@ -33,6 +39,8 @@ export const Controls = {
     _fx: {},                // key -> { button, bar, level, state }
     _shown: {},             // last values written to the page
     _autoByLive: false,     // the autopilot was switched on by going live (so stopping switches it off again)
+    _pads: {},              // key -> button
+    _holders: {},           // 'hold' or a pad key -> Set of what holds it down ('key', or a pointer id)
     _silentSince: -1,       // State.time when the live tab went silent (-1: it is not silent)
     _silenceShown: false,
     _wakeLock: null,
@@ -40,7 +48,8 @@ export const Controls = {
     init() {
         const el = this._el = {
             ui: $('ui-layer'), live: $('btnLive'), status: $('liveStatus'), auto: $('btnAuto'),
-            effects: $('btnToggleControls'), panel: $('effectsPanel'), warmup: $('btnWarmup'), fxGroups: $('fxGroups'), fxLegend: $('fxLegend'),
+            effects: $('btnToggleControls'), panel: $('effectsPanel'), warmup: $('btnWarmup'), hold: $('btnHold'),
+            padsFilter: $('padsFilter'), padsFiller: $('padsFiller'), fxGroups: $('fxGroups'), fxLegend: $('fxLegend'),
             downbeat: $('btnDownbeat'), fullscreen: $('btnFullScreen'), hide: $('btnHideUI'), settings: $('btnSettings'),
             resolution: $('resSelect'), beat: $('beatLight'),
             structure: $('mon-structure'), vibe: $('mon-vibe'), keyRow: $('mon-row-key'), key: $('mon-key'),
@@ -63,6 +72,8 @@ export const Controls = {
         el.fxLegend.textContent = FX_LEGEND.manual;
 
         el.warmup.addEventListener('click', () => this.toggleWarmup());
+        this._buildPads();
+        this._holdable(el.hold, 'hold');
 
         el.downbeat.addEventListener('click', () => {
             Analysis.markDownbeat();
@@ -79,6 +90,10 @@ export const Controls = {
         document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this._syncWakeLock(); });
         el.hide.addEventListener('click', () => this.toggleUI());
         window.addEventListener('keydown', (event) => this._onKey(event));
+        window.addEventListener('keyup', (event) => this._onKeyUp(event));
+        // A key or a button let go while the window had no focus never sends its release: let go of everything.
+        window.addEventListener('blur', () => this._releaseAll());
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') this._releaseAll(); });
 
         let cursorTimer = 0;                                   // hide the mouse pointer after 3 s without moving
         document.addEventListener('mousemove', () => {
@@ -336,11 +351,99 @@ export const Controls = {
     _onKey(event) {
         if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
         if (event.key === 'Escape') { this._closeModals(); return; }
-        if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        const held = this._heldBy(event.code);
+        if (held) {
+            event.preventDefault();                          // Space would also click a focused button, or scroll
+            if (!event.repeat) this._press(held, 'key');
+            return;
+        }
+        if (event.repeat) return;
         const action = { KeyH: () => this.toggleUI(), KeyU: () => this.toggleWarmup() }[event.code];
         if (!action) return;
         event.preventDefault();
         action();
+    },
+
+    _onKeyUp(event) {
+        const held = this._heldBy(event.code);
+        if (!held) return;
+        event.preventDefault();
+        this._release(held, 'key');
+    },
+
+    /** What a key holds down: 'hold', a pad's effect, or nothing. */
+    _heldBy(code) {
+        if (code === HOLD_CODE) return 'hold';
+        for (const key of PAD_KEYS) if (PAD_CODES[key] === code) return key;
+        return null;
+    },
+
+    /** One button per pad, filters and fillers, with its key. */
+    _buildPads() {
+        const filters = new Set(fxInGroup('filter'));
+        for (const key of PAD_KEYS) {
+            const name = (FX_NAMES[key] || [key])[0], letter = PAD_CODES[key].replace('Key', '');
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn-perform btn-pad';
+            button.dataset.fx = key;
+            button.setAttribute('aria-pressed', 'false');
+            button.setAttribute('aria-keyshortcuts', letter);
+            button.title = `${name}: on while held (${letter})`;
+            const kbd = document.createElement('kbd');
+            kbd.textContent = letter;
+            button.append(name + ' ', kbd);
+            if (key === 'glow' && !State.glowAvailable) { button.disabled = true; button.title = NO_GLOW_HELP; }
+            (filters.has(key) ? this._el.padsFilter : this._el.padsFiller).append(button);
+            this._pads[key] = button;
+            this._holdable(button, key);
+        }
+    },
+
+    /** A button that is on while pressed (mouse, touch or pen), even if the pointer slides off it. */
+    _holdable(button, what) {
+        button.addEventListener('pointerdown', (event) => {
+            if (event.button !== 0 || button.disabled) return;
+            event.preventDefault();
+            button.setPointerCapture(event.pointerId);
+            this._press(what, event.pointerId);
+        });
+        const up = (event) => this._release(what, event.pointerId);
+        button.addEventListener('pointerup', up);
+        button.addEventListener('pointercancel', up);
+        button.addEventListener('lostpointercapture', up);
+        button.addEventListener('click', (event) => event.preventDefault());   // Enter or Space on focus: the key handler does it
+        button.addEventListener('contextmenu', (event) => event.preventDefault());
+    },
+
+    _press(what, by) {
+        const holders = this._holders[what] || (this._holders[what] = new Set());
+        const was = holders.size > 0;
+        holders.add(by);
+        if (!was) this._setHeld(what, true);
+    },
+
+    _release(what, by) {
+        const holders = this._holders[what];
+        if (!holders || !holders.delete(by) || holders.size) return;
+        this._setHeld(what, false);
+    },
+
+    _releaseAll() {
+        for (const [what, holders] of Object.entries(this._holders)) {
+            if (!holders.size) continue;
+            holders.clear();
+            this._setHeld(what, false);
+        }
+    },
+
+    _setHeld(what, on) {
+        if (what === 'hold') State.hold = on;
+        else State.layerHeld[what] = on;
+        const button = what === 'hold' ? this._el.hold : this._pads[what];
+        button.classList.toggle('held', on);
+        button.setAttribute('aria-pressed', String(on));
     },
 
     _closeModals() {
