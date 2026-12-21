@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>NetRunner Protocol - Output</title>
+    <link rel="icon" href="https://perika.cc/wp-content/uploads/2026/01/Group-284.png" type="image/png">
+    <style>
+        html,
+        body {
+            margin: 0;
+            height: 100%;
+            overflow: hidden;
+            background: #000;
+            font-family: Monaco, Menlo, ui-monospace, Consolas, 'Roboto Mono', 'Courier New', monospace;
+        }
+
+        #canvas-container {
+            position: absolute;
+            inset: 0;
+            background: #020202;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        .hint {
+            position: fixed;
+            left: 50%;
+            bottom: 16px;
+            transform: translateX(-50%);
+            margin: 0;
+            padding: 6px 10px;
+            border-radius: 4px;
+            background: rgba(0, 0, 0, 0.75);
+            color: #a0a0a0;
+            font-size: 11px;
+            text-align: center;
+            transition: opacity 0.6s;
+        }
+
+        .hint.gone {
+            opacity: 0;
+        }
+
+        .hint a {
+            color: #00f0ff;
+        }
+
+        body.hide-cursor {
+            cursor: none;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- The output window for a projector. NetRunner draws into this canvas from the main window (js/visuals/renderer.js). -->
+    <div id="canvas-container"><canvas id="vj-canvas"></canvas></div>
+    <p class="hint" id="hint">Double-click or press Enter for full screen. The controls stay in the main window.</p>
+    <script>
+        (() => {
+            const hint = document.getElementById('hint');
+            if (!window.opener) {                        // opened on its own: nothing will draw here
+                hint.innerHTML = 'This window shows the picture of NetRunner Protocol on a projector. Open it with the OUTPUT button on the <a href="./">main page</a>.';
+                return;
+            }
+            setTimeout(() => hint.classList.add('gone'), 5000);
+            const toggleFullscreen = () => {
+                if (document.fullscreenElement) document.exitFullscreen();
+                else document.documentElement.requestFullscreen().catch(() => { /* not allowed here */ });
+            };
+            document.addEventListener('dblclick', toggleFullscreen);
+            document.addEventListener('keydown', (event) => {
+                if (event.code === 'Enter' && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) toggleFullscreen();
+            });
+            let cursorTimer = 0;                         // the pointer goes away after 2 s without moving
+            document.addEventListener('mousemove', () => {
+                document.body.classList.remove('hide-cursor');
+                clearTimeout(cursorTimer);
+                cursorTimer = setTimeout(() => document.body.classList.add('hide-cursor'), 2000);
+            });
+        })();
+    </script>
+</body>
+
+</html>

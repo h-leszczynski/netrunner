@@ -567,6 +567,13 @@ h1 {
     opacity: 0.35;
 }
 
+/* The output window is open */
+.btn-icon.active {
+    background: #00262a;
+    color: #00f0ff;
+    border-color: #00f0ff;
+}
+
 /* === PERFORM ROW: modes and pads played live === */
 .perform-row {
     display: flex;

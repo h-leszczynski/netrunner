@@ -8,6 +8,7 @@ import { State, FX_KEYS, fxInGroup } from '../state.js';
 import { AudioInput } from '../audio/audioInput.js';
 import { Analysis } from '../audio/analysis.js';
 import { AutoPilot, PAD_KEYS } from '../logic/autopilot.js';
+import { Renderer } from '../visuals/renderer.js';
 
 const LIVE_HINT = 'Pick the tab that is playing and turn on "Also share tab audio".';
 const $ = (id) => document.getElementById(id);
@@ -31,6 +32,12 @@ const PAD_CODES = {
     noise: 'KeyA', embers: 'KeyS', runners: 'KeyD', bloom: 'KeyF', sonar: 'KeyG'
 };
 const HOLD_CODE = 'Space';
+const OUTPUT_NAME = 'netrunner-output';                // the output window: one at a time
+const OUTPUT_TEXT = {
+    open: 'Output window open: drag it to the projector and double-click it for full screen.',
+    blocked: 'The browser blocked the output window. Allow pop-ups for this site, then press the button again.',
+    failed: "The output window didn't open. Close it and try again."
+};
 // The analysis calls it silence after 1.5 s below -70 dB. After this many more seconds the status line says so.
 const SILENCE_WARNING_S = 3;
 
@@ -41,6 +48,9 @@ export const Controls = {
     _autoByLive: false,     // the autopilot was switched on by going live (so stopping switches it off again)
     _pads: {},              // key -> button
     _holders: {},           // 'hold' or a pad key -> Set of what holds it down ('key', or a pointer id)
+    _output: null,          // the output window, while it is open
+    _outputDoc: null,       // the document of it that is drawn into (a reload brings a new one)
+    _outputTimer: 0,
     _silentSince: -1,       // State.time when the live tab went silent (-1: it is not silent)
     _silenceShown: false,
     _wakeLock: null,
@@ -50,7 +60,7 @@ export const Controls = {
             ui: $('ui-layer'), live: $('btnLive'), status: $('liveStatus'), auto: $('btnAuto'),
             effects: $('btnToggleControls'), panel: $('effectsPanel'), warmup: $('btnWarmup'), hold: $('btnHold'),
             padsFilter: $('padsFilter'), padsFiller: $('padsFiller'), fxGroups: $('fxGroups'), fxLegend: $('fxLegend'),
-            downbeat: $('btnDownbeat'), fullscreen: $('btnFullScreen'), hide: $('btnHideUI'), settings: $('btnSettings'),
+            downbeat: $('btnDownbeat'), fullscreen: $('btnFullScreen'), output: $('btnOutput'), hide: $('btnHideUI'), settings: $('btnSettings'),
             resolution: $('resSelect'), beat: $('beatLight'),
             structure: $('mon-structure'), vibe: $('mon-vibe'), keyRow: $('mon-row-key'), key: $('mon-key'),
             energy: $('mon-energy'), bpm: $('mon-bpm'),
@@ -89,6 +99,8 @@ export const Controls = {
         document.addEventListener('fullscreenchange', () => this._syncWakeLock());
         document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this._syncWakeLock(); });
         el.hide.addEventListener('click', () => this.toggleUI());
+        el.output.addEventListener('click', () => this.toggleOutput());
+        window.addEventListener('pagehide', () => { if (this._output) this._output.close(); });   // no orphan window
         window.addEventListener('keydown', (event) => this._onKey(event));
         window.addEventListener('keyup', (event) => this._onKeyUp(event));
         // A key or a button let go while the window had no focus never sends its release: let go of everything.
@@ -198,6 +210,59 @@ export const Controls = {
         if (!State.autoMode) State.layerOverrides[key] = current === 1 ? 0 : 1;
         else State.layerOverrides[key] = current === 0 ? 1 : current === 1 ? -1 : 0;
         this.render();
+    },
+
+    /** The picture alone in a second window, for a projector; the main window keeps the controls and a preview. */
+    toggleOutput() {
+        if (this._output) { this._closeOutput(true); return; }
+        const win = window.open('output.html', OUTPUT_NAME, 'popup,width=1280,height=720');
+        if (!win) { this.setStatus(OUTPUT_TEXT.blocked, 'warn'); return; }
+        this._output = win;
+        this._outputDoc = null;
+        this._renderOutput();
+        this._outputTimer = setInterval(() => this._watchOutput(), 250);
+        this._watchOutput();
+    },
+
+    /** Attach to the output window once its page is there, again after a reload, and notice when it closes. */
+    _watchOutput() {
+        const win = this._output;
+        if (!win) return;
+        if (win.closed) { this._closeOutput(false); return; }
+        let doc;
+        try { doc = win.document; } catch (err) { return; }    // still loading
+        if (doc === this._outputDoc || doc.readyState !== 'complete' || !doc.getElementById('vj-canvas')) return;
+        if (this._outputDoc) Renderer.detachOutput();          // the window was reloaded
+        try {
+            Renderer.attachOutput(win);
+        } catch (err) {
+            console.error('[NetRunner] output window', err);
+            this.setStatus(OUTPUT_TEXT.failed, 'warn');
+            this._closeOutput(true);
+            return;
+        }
+        this._outputDoc = doc;
+        // The keys work there too, except Enter (full screen of that window, handled there) and Esc.
+        win.addEventListener('keydown', (event) => { if (event.code !== 'Enter' && event.key !== 'Escape') this._onKey(event); });
+        win.addEventListener('keyup', (event) => this._onKeyUp(event));
+        win.addEventListener('blur', () => this._releaseAll());
+        if (!State.liveMode) this.setStatus(OUTPUT_TEXT.open);
+    },
+
+    _closeOutput(closeWindow) {
+        clearInterval(this._outputTimer);
+        const win = this._output;
+        this._output = this._outputDoc = null;
+        Renderer.detachOutput();
+        if (closeWindow && win && !win.closed) win.close();
+        this._renderOutput();
+        if (!State.liveMode) this.setStatus(LIVE_HINT);
+    },
+
+    _renderOutput() {
+        const open = !!this._output;
+        this._el.output.classList.toggle('active', open);
+        this._el.output.setAttribute('aria-pressed', String(open));
     },
 
     togglePanel() {
@@ -359,7 +424,7 @@ export const Controls = {
             return;
         }
         if (event.repeat) return;
-        const action = { KeyH: () => this.toggleUI(), KeyU: () => this.toggleWarmup() }[event.code];
+        const action = { KeyH: () => this.toggleUI(), KeyU: () => this.toggleWarmup(), KeyO: () => this.toggleOutput() }[event.code];
         if (!action) return;
         event.preventDefault();
         action();
