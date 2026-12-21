@@ -65,6 +65,8 @@ function resetState() {
     AutoPilot._nextShuffle = 0; AutoPilot.scene = []; AutoPilot._accent = null; AutoPilot._accentOff = 0; AutoPilot._accentReady = 0;
     AutoPilot._beatPeak = 0; AutoPilot._peakAverage = 0.8;
     AutoPilot._glowUntil = -1; AutoPilot._buildupFrom = -1;
+    AutoPilot._prismOff = 0; AutoPilot._prismReady = 0; AutoPilot._trebleAverage = 0; AutoPilot._hats = 0;
+    State.tiltZ = 0;
 }
 
 /** A typical club track: groove, breakdown with a build-up, drop, short break, second drop. */
@@ -291,6 +293,25 @@ check('the glow comes up in loud euphoric stretches and through a build-up', () 
         if (loud < 0.8) fail('glow-euphoric', `seed ${seed}: glow ${loud.toFixed(2)} after 64 loud euphoric beats`);
         if (rising < 0.4) fail('glow-buildup', `seed ${seed}: glow ${rising.toFixed(2)} at the end of a 16-beat build-up`);
     }
+});
+
+check('the prism sparkles in the last part of a build-up, briefly, and never with warp', () => {
+    forEachRun((vibe, seed) => {
+        let onFor = 0, longest = 0, inBuildup = 0;
+        simulate({
+            sections: CLUB_TRACK(vibe), seed,
+            observe: (ctx) => {
+                const on = State.layerTargets.prism > 0;
+                onFor = on ? onFor + 1 : 0;
+                longest = Math.max(longest, onFor);
+                if (on && State.currentStructure === 'BUILDUP') inBuildup++;
+                if (State.layerCurrent.prism > 0.1 && State.layerCurrent.warp > 0.1) fail('prism-warp', `${vibe} seed ${seed}, beat ${ctx.beat}: prism with warp`);
+            }
+        });
+        const beatSteps = STEPS_PER_SECOND * 60 / 128;
+        if (longest > 2.2 * beatSteps) fail('prism-long', `${vibe} seed ${seed}: prism held for ${(longest / beatSteps).toFixed(1)} beats`);
+        if (!inBuildup) fail('prism-buildup', `${vibe} seed ${seed}: no sparkle in the build-up`);
+    });
 });
 
 const passed = results.filter(Boolean).length;

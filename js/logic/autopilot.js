@@ -16,9 +16,9 @@ const TRANSITION = fxInGroup('transition');
 const FILLER = fxInGroup('filler');
 const FILTER = fxInGroup('filter');
 /** Layers with a rule of their own: a scene change leaves them alone. */
-export const SELF_DRIVEN = ['glow'];
+export const SELF_DRIVEN = ['glow', 'prism'];
 /** The filters a short accent may fire. */
-const ACCENT_FILTERS = ['warp', 'prism', 'zap'];
+const ACCENT_FILTERS = ['warp', 'zap'];
 
 /** Pairs that must not run together. (Exported, with the other rules below, for tools/bench/test-autopilot.mjs.) */
 export const BLACKLIST = [
@@ -71,6 +71,15 @@ const GLOW_BUILDUP_BEATS = 16;    // a build-up brings the glow up over this man
 const GLOW_BUILDUP_MAX = 0.8;     // ...to this much
 const GLOW_IN = 0.012, GLOW_OUT = 0.006, GLOW_DROP_IN = 0.08;   // fader speeds: it comes and goes slowly
 
+// The prism: a short sparkle on the bright, high moments of the music.
+const PRISM_BEATS = 2;            // it shines for this long...
+const PRISM_REST_BEATS = 8;       // ...and the next one waits at least this long (4 in the last part of a build-up)
+const PRISM_IN = 0.25, PRISM_OUT = 0.06;
+const CRASH_LEVEL = 0.75;         // treble this high...
+const CRASH_JUMP = 0.3;           // ...and this far above its recent average: a cymbal crash, a riser's peak
+const BRIGHT_TILT = 1.2;          // the sound this much brighter than usual for the set (tiltZ)
+const HAT_BURST = 3;              // hi-hats in one beat: a roll
+
 function shuffle(list) {
     for (let i = list.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -90,6 +99,10 @@ export const AutoPilot = {
     scene: [],                 // effects the current scene switched on (a subset of the deck)
     _glowUntil: -1,            // beat count until which a drop keeps the glow full
     _buildupFrom: -1,          // beat count when the current build-up began
+    _prismOff: 0,              // State.time when the current sparkle ends (0: none)
+    _prismReady: 0,
+    _trebleAverage: 0,
+    _hats: 0,                  // hi-hats heard since the last beat
     _accent: null,             // effect currently fired as a short accent
     _accentOff: 0,
     _accentReady: 0,
@@ -101,6 +114,7 @@ export const AutoPilot = {
         this.setAge = 0;
         this.dropCooldown = 0;
         this._glowUntil = this._buildupFrom = -1;
+        this._prismOff = this._prismReady = 0;
         this.shuffleDeck();
         this.applyScene();
     },
@@ -120,6 +134,7 @@ export const AutoPilot = {
         this._standby();
         this._basePresence();
         this._accents(onBeat);
+        this._prism(onBeat);
         if (onBeat) this._glow();
         this._faders();
     },
@@ -147,7 +162,7 @@ export const AutoPilot = {
         }
 
         // 4. A sustained filter, one deck in four
-        if (Math.random() < 0.25) deck.push(pick(['prism', 'warp']));
+        if (Math.random() < 0.25) deck.push('warp');
 
         // Density: at most one heavy effect (a transition wins over a filler)
         const heavy = deck.filter((fx) => HEAVY.includes(fx));
@@ -328,7 +343,7 @@ export const AutoPilot = {
     },
 
     /**
-     * Short accents with the filters (warp, prism, zap): on a real accent of the music (louder than a
+     * Short accents with the filters (warp, zap): on a real accent of the music (louder than a
      * normal beat peaks), on a burst of hi-hats, and now and then on a beat of a loud passage.
      */
     _accents(onBeat) {
@@ -367,6 +382,7 @@ export const AutoPilot = {
         }
         const winner = pick(candidates);
         if (State.layerOverrides[winner] === -1) return;
+        if (winner === 'warp' && State.layerCurrent.prism > 0.1) return;          // blacklisted together
         State.layerTargets[winner] = 1;
         State.layerSpeeds[winner] = 0.3;
         const beat = 60 / State.beat.bpm;
@@ -390,6 +406,41 @@ export const AutoPilot = {
         if (Math.abs(target - now) < 0.02) return;
         State.layerTargets.glow = target;
         State.layerSpeeds.glow = beat < this._glowUntil ? GLOW_DROP_IN : target > now ? GLOW_IN : GLOW_OUT;
+    },
+
+    /**
+     * The prism sparkles on what is bright and high in the music: a cymbal crash or the peak of a riser (the
+     * treble jumps), a roll of hi-hats, a stretch much brighter than usual, and the last part of a build-up.
+     */
+    _prism(onBeat) {
+        const t = State.time, treble = State.levels.treble;
+        const jump = treble > CRASH_LEVEL && treble > this._trebleAverage + CRASH_JUMP;
+        this._trebleAverage += (treble - this._trebleAverage) * 0.02;
+        if (State.hits.hat > 0) this._hats++;
+        const hats = this._hats;
+        if (onBeat) this._hats = 0;
+
+        if (this._prismOff && t >= this._prismOff) {
+            this._prismOff = 0;
+            State.layerTargets.prism = 0;
+            State.layerSpeeds.prism = PRISM_OUT;
+        }
+        if (!State.autoMode || this._prismOff || t < this._prismReady || State.layerOverrides.prism === -1) return;
+        if (State.layerTargets.warp > 0 || State.layerCurrent.warp > 0.1) return;       // blacklisted together
+
+        const lateBuildup = State.currentStructure === 'BUILDUP' && State.beat.count - this._buildupFrom >= 8;
+        let fire = jump;
+        if (!fire && onBeat) {
+            if (lateBuildup) fire = true;
+            else if (hats >= HAT_BURST) fire = Math.random() < 0.4;
+            else if (State.tiltZ > BRIGHT_TILT && State.energySlow > 0.5) fire = Math.random() < 0.3;
+        }
+        if (!fire) return;
+        const beat = 60 / State.beat.bpm;
+        State.layerTargets.prism = 1;
+        State.layerSpeeds.prism = PRISM_IN;
+        this._prismOff = t + PRISM_BEATS * beat;
+        this._prismReady = t + (lateBuildup ? 4 : PRISM_REST_BEATS) * beat;
     },
 
     _faders() {
