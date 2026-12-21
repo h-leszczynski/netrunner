@@ -40,7 +40,7 @@ export const Controls = {
     init() {
         const el = this._el = {
             ui: $('ui-layer'), live: $('btnLive'), status: $('liveStatus'), auto: $('btnAuto'),
-            effects: $('btnToggleControls'), panel: $('effectsPanel'), fxGroups: $('fxGroups'), fxLegend: $('fxLegend'),
+            effects: $('btnToggleControls'), panel: $('effectsPanel'), warmup: $('btnWarmup'), fxGroups: $('fxGroups'), fxLegend: $('fxLegend'),
             downbeat: $('btnDownbeat'), fullscreen: $('btnFullScreen'), hide: $('btnHideUI'), settings: $('btnSettings'),
             resolution: $('resSelect'), beat: $('beatLight'),
             structure: $('mon-structure'), vibe: $('mon-vibe'), keyRow: $('mon-row-key'), key: $('mon-key'),
@@ -62,6 +62,8 @@ export const Controls = {
         this._buildEffects();
         el.fxLegend.textContent = FX_LEGEND.manual;
 
+        el.warmup.addEventListener('click', () => this.toggleWarmup());
+
         el.downbeat.addEventListener('click', () => {
             Analysis.markDownbeat();
             el.downbeat.classList.add('flash');
@@ -76,11 +78,7 @@ export const Controls = {
         document.addEventListener('fullscreenchange', () => this._syncWakeLock());
         document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this._syncWakeLock(); });
         el.hide.addEventListener('click', () => this.toggleUI());
-        window.addEventListener('keydown', (event) => {
-            if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
-            if (event.key === 'Escape') { this._closeModals(); return; }
-            if (event.key.toLowerCase() === 'h' && !event.metaKey && !event.ctrlKey && !event.altKey) this.toggleUI();
-        });
+        window.addEventListener('keydown', (event) => this._onKey(event));
 
         let cursorTimer = 0;                                   // hide the mouse pointer after 3 s without moving
         document.addEventListener('mousemove', () => {
@@ -170,6 +168,13 @@ export const Controls = {
         el.fxLegend.textContent = State.autoMode ? FX_LEGEND.auto : FX_LEGEND.manual;
         if (State.autoMode) AutoPilot.start();
         else for (const key of FX_KEYS) if (State.layerOverrides[key] === -1) State.layerOverrides[key] = 0;   // "forced off" means nothing in manual mode
+    },
+
+    /** Warm-up: the operator's choice alone (the autopilot never switches it). */
+    toggleWarmup() {
+        AutoPilot.setWarmup(!State.warmup);
+        this._el.warmup.classList.toggle('active', State.warmup);
+        this._el.warmup.setAttribute('aria-pressed', String(State.warmup));
     },
 
     /** Manual mode: off <-> on. With the autopilot running: auto -> forced on -> forced off -> auto. */
@@ -325,6 +330,17 @@ export const Controls = {
         el.complexity.disabled = auto;
         el.complexity.style.display = auto ? 'none' : '';
         el.complexityLabel.style.display = auto ? 'none' : '';
+    },
+
+    /** Keyboard shortcuts. Letters go by their place on the keyboard (event.code), so any layout works. */
+    _onKey(event) {
+        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
+        if (event.key === 'Escape') { this._closeModals(); return; }
+        if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+        const action = { KeyH: () => this.toggleUI(), KeyU: () => this.toggleWarmup() }[event.code];
+        if (!action) return;
+        event.preventDefault();
+        action();
     },
 
     _closeModals() {

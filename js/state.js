@@ -51,6 +51,7 @@ export const State = {
     // ---- modes ----
     liveMode: false,            // audio is being captured
     autoMode: false,            // the autopilot chooses the effects
+    warmup: false,              // warm-up mode, for the start of the night: chosen by the operator only
     standby: true,              // idle animation (nothing playing, nothing touched yet)
     uiVisible: true,
 

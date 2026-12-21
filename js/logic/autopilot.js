@@ -63,6 +63,17 @@ const ACCENT_REST_BEATS = 3;      // ...and the next one waits at least this lon
 const ACCENT_CHANCE = 0.5;        // chance of an accent on a beat of a loud passage (0.7 when aggressive)
 const STANDBY_SWAP_S = 8;
 
+// Warm-up: the start of the night, chosen by the operator (never by the autopilot). Few effects, gentle ones,
+// slower and a little dimmer; no impact at a drop, no heavy or corrupting effects.
+export const WARMUP_ALLOWED = ['rain', 'scan', 'traffic', 'embers', 'bloom', 'sonar', 'runners', 'warp'];
+const WARMUP_RHYTHM = ['rain', 'scan', 'traffic'];
+const WARMUP_LIMIT = 2;           // effects in a scene (filters aside)
+const WARMUP_HOLD = 96;           // beats a scene is held, at least
+const WARMUP_COMPLEXITY = 0.3;    // automatic complexity stays under this (no hi-hat sparks)
+const WARMUP_PACE = 0.75;         // the moving effects run at most at this pace
+const WARMUP_GLOW = 0.5;          // the glow goes at most this high
+const WARMUP_MASTER = 0.8;        // brightness of the whole picture
+
 // The pace: how busy the drums are, beat for beat. A half-time section, a slow track the clock reads at
 // double tempo, a sparse groove or a breakdown have fewer hits per beat than a four-on-the-floor groove,
 // and the effects slow down with them.
@@ -144,12 +155,22 @@ export const AutoPilot = {
             else if (ev.type === 'structure') { if (State.autoMode) this._onStructure(ev); }
         }
         this._pace(onBeat);
+        State.master += ((State.warmup ? WARMUP_MASTER : 1) - State.master) * 0.01;
         this._standby();
         this._basePresence();
         this._accents(onBeat);
         this._prism(onBeat);
         if (onBeat) this._glow();
         this._faders();
+    },
+
+    /** Warm-up on or off (the operator's choice). The autopilot moves to a scene that fits, with its usual fades. */
+    setWarmup(on) {
+        State.warmup = on;
+        if (State.autoMode) {
+            this.shuffleDeck();
+            this.applyScene();
+        }
     },
 
     // ------------------------------------------------------------------ deck
@@ -211,10 +232,13 @@ export const AutoPilot = {
             if (families.size > 2) deck.splice(deck.indexOf('shred'), 1);
         }
 
+        const warmup = State.warmup;
+        if (warmup) deck = deck.filter((fx) => WARMUP_ALLOWED.includes(fx));
+
         // Safety net: outside a break there is always a rhythm, and never fewer than two effects
-        if (!isBreak(structure) && !deck.some((fx) => RHYTHM.includes(fx))) deck.push(pick(RHYTHM_BY_VIBE[vibe] || RHYTHM_BY_VIBE.GROOVY));
+        if (!isBreak(structure) && !deck.some((fx) => RHYTHM.includes(fx))) deck.push(pick(warmup ? WARMUP_RHYTHM : RHYTHM_BY_VIBE[vibe] || RHYTHM_BY_VIBE.GROOVY));
         if (deck.length < 2) {
-            const extra = ['noise', 'rain'].find((fx) => !deck.includes(fx));
+            const extra = (warmup ? ['bloom', 'rain'] : ['noise', 'rain']).find((fx) => !deck.includes(fx));
             if (extra) deck.push(extra);
         }
         State.autoDeck = deck;
@@ -229,7 +253,7 @@ export const AutoPilot = {
     applyScene() {
         const deck = State.autoDeck.length ? State.autoDeck : FALLBACK_DECK;
         // How many non-filter effects may run at once
-        const limit = State.autoComplexity < 0.35 ? 2 : State.autoComplexity < 0.75 ? 3 : 4;
+        const limit = State.warmup ? WARMUP_LIMIT : State.autoComplexity < 0.35 ? 2 : State.autoComplexity < 0.75 ? 3 : 4;
         const active = [];
         let count = 0;
         for (const fx of shuffle([...deck])) {
@@ -273,6 +297,7 @@ export const AutoPilot = {
         let hold = HOLD_BY_VIBE[State.currentVibe] || 64;
         if (State.autoComplexity > 0.7) hold = Math.floor(hold * 0.75);
         if (this.setAge < WARMUP_BEATS) hold = Math.max(hold, 64);
+        if (State.warmup) hold = Math.max(Math.floor(hold * 1.5), WARMUP_HOLD);
         if (this.beatsSinceChange >= hold) this.pendingSceneChange = true;
         // Phrase aware: wait for the next boundary of the phrase the music is actually in
         if (this.pendingSceneChange && ev.phraseBeat % SCENE_GRID === 0) this.applyScene();
@@ -282,6 +307,11 @@ export const AutoPilot = {
     _onDrop() {
         if (this.dropCooldown > 0) return;
         this.dropCooldown = DROP_COOLDOWN;
+        if (State.warmup) {                                   // warm-up: a new scene, and nothing more
+            this.shuffleDeck();
+            this.applyScene();
+            return;
+        }
         Analysis.forceVibe('AGGRESSIVE');
         this.shuffleDeck();
         this.applyScene();
@@ -326,6 +356,7 @@ export const AutoPilot = {
         density /= PACE_BEATS;
         let target = PACE_MIN + (1 - PACE_MIN) * Math.min(1, Math.max(0, (density - PACE_SPARSE) / (PACE_FULL - PACE_SPARSE)));
         if (State.energySlow < PACE_QUIET) target = PACE_MIN;
+        if (State.warmup) target = Math.min(target, WARMUP_PACE);
         State.pace += (target - State.pace) * 0.15;
     },
 
@@ -347,6 +378,7 @@ export const AutoPilot = {
         if (!State.autoComplexityMode) return;
         let target = 0.2 + 0.7 * ((Math.sin(State.time * 0.2) + 1) / 2);
         if (State.energySlow > 0.8) target += 0.1;
+        if (State.warmup) target = Math.min(target, WARMUP_COMPLEXITY);
         State.autoComplexity += (Math.min(1, target) - State.autoComplexity) * 0.1;
     },
 
@@ -407,9 +439,9 @@ export const AutoPilot = {
         else fire = onBeat && State.energySlow > 0.7 && Math.random() < (hot ? 0.7 : ACCENT_CHANCE) * State.pace;
         if (!fire) return;
 
-        const candidates = [...ACCENT_FILTERS];
-        if (electric) candidates.push('zap', 'zap', 'zap');
-        if (hot) {
+        const candidates = State.warmup ? ['warp'] : [...ACCENT_FILTERS];       // warm-up: only the gentle one
+        if (electric && !State.warmup) candidates.push('zap', 'zap', 'zap');
+        if (hot && !State.warmup) {
             candidates.push('glitch');
             const families = new Set(FX_KEYS.filter((fx) => State.layerCurrent[fx] > 0.1 && COLOR_FAMILY[fx]).map((fx) => COLOR_FAMILY[fx]));
             if (families.size <= 2) candidates.push('shred');
@@ -436,6 +468,7 @@ export const AutoPilot = {
         if (beat < this._glowUntil) target = 1;
         else if (structure === 'BUILDUP') target = GLOW_BUILDUP_MAX * Math.min(1, (beat - this._buildupFrom) / GLOW_BUILDUP_BEATS);
         else if (structure !== 'BREAK' && GLOW_BY_VIBE[vibe] && State.energySlow > GLOW_ENERGY[vibe]) target = GLOW_BY_VIBE[vibe];
+        if (State.warmup) target = Math.min(target, WARMUP_GLOW);
         const now = State.layerTargets.glow;
         if (Math.abs(target - now) < 0.02) return;
         State.layerTargets.glow = target;

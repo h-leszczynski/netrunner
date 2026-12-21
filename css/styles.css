@@ -567,6 +567,73 @@ h1 {
     opacity: 0.35;
 }
 
+/* === PERFORM ROW: modes and pads played live === */
+.perform-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px 14px;
+    background: rgba(10, 10, 10, 0.4);
+    padding: 8px;
+    border-radius: 8px;
+    border: 1px solid #1a1a1a;
+}
+
+.perform-modes {
+    display: flex;
+    gap: 5px;
+}
+
+.btn-perform {
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #111;
+    border: 1px solid #333;
+    color: #9a9a9a;
+    padding: 0 10px;
+    font-size: 10px;
+    font-weight: 900;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    cursor: pointer;
+    border-radius: 6px;
+    white-space: nowrap;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+
+.btn-perform:hover {
+    border-color: #555;
+    color: #ccc;
+}
+
+.btn-perform kbd {
+    font-family: inherit;
+    font-size: 9px;
+    font-weight: bold;
+    color: #808080;
+    border: 1px solid #333;
+    border-radius: 3px;
+    padding: 1px 4px;
+    letter-spacing: 0;
+}
+
+.btn-warmup.active {
+    background: #2a1c00;
+    color: #f0a500;
+    border-color: #f0a500;
+    box-shadow: 0 0 14px rgba(240, 165, 0, 0.35);
+}
+
+.btn-warmup.active kbd {
+    color: #f0a500;
+    border-color: #6b4a00;
+}
+
 /* === MODALS === */
 .modal {
     position: fixed;

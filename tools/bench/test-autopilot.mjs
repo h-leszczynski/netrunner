@@ -7,7 +7,7 @@
  * and in every vibe, and the rules below are checked on every step.
  */
 import { State, FX_KEYS, fxInGroup, STEPS_PER_SECOND } from '../../js/state.js';
-import { AutoPilot, BLACKLIST, HEAVY, SCENE_GRID, DROP_COOLDOWN, SELF_DRIVEN } from '../../js/logic/autopilot.js';
+import { AutoPilot, BLACKLIST, HEAVY, SCENE_GRID, DROP_COOLDOWN, SELF_DRIVEN, WARMUP_ALLOWED } from '../../js/logic/autopilot.js';
 
 const BASE = fxInGroup('base');
 const FILLER = fxInGroup('filler');
@@ -66,7 +66,7 @@ function resetState() {
     AutoPilot._beatPeak = 0; AutoPilot._peakAverage = 0.8;
     AutoPilot._glowUntil = -1; AutoPilot._buildupFrom = -1;
     AutoPilot._prismOff = 0; AutoPilot._prismReady = 0; AutoPilot._trebleAverage = 0; AutoPilot._hats = 0;
-    State.tiltZ = 0; State.pace = 1;
+    State.tiltZ = 0; State.pace = 1; State.master = 1; State.warmup = false;
     AutoPilot._hits = 0; AutoPilot._hitLog.fill(0); AutoPilot._hitIndex = 0;
 }
 
@@ -87,9 +87,10 @@ const CLUB_TRACK = (vibe) => [
  * Mimics the AudioBrain: a breakdown is reported 3 beats after the kick left, with the phrase anchored at
  * its start; a drop anchors the phrase on its first kick and shows DROP for 8 beats.
  */
-function simulate({ sections, bpm = 128, seed = 1, overrides = {}, observe = () => {}, onScene = () => {} }) {
+function simulate({ sections, bpm = 128, seed = 1, overrides = {}, warmup = false, observe = () => {}, onScene = () => {} }) {
     Math.random = seeded(seed);
     resetState();
+    State.warmup = warmup;
     State.beat.bpm = bpm;
     Object.assign(State.layerOverrides, overrides);
     State.currentVibe = sections[0].vibe;
@@ -337,6 +338,29 @@ check('the pace follows the drums: full on a four-on-the-floor, slow in half tim
         expect(95, 0.5, 0.55, 'at the end of a breakdown');
         expect(127, 0.95, 1, 'once the groove is back');
     }
+});
+
+check('warm-up: gentle effects only, two at a time, no impact at a drop, a soft glow', () => {
+    const FILTER = fxInGroup('filter');
+    forEachRun((vibe, seed) => {
+        simulate({
+            sections: CLUB_TRACK(vibe), seed, warmup: true,
+            onScene: (ctx) => {
+                const extra = AutoPilot.scene.filter((fx) => !WARMUP_ALLOWED.includes(fx));
+                if (extra.length) fail('warmup-allowed', `${vibe} seed ${seed}, beat ${ctx.beat}: ${extra.join(', ')}`);
+                const count = AutoPilot.scene.filter((fx) => !FILTER.includes(fx)).length;
+                if (count > 2) fail('warmup-size', `${vibe} seed ${seed}, beat ${ctx.beat}: ${AutoPilot.scene.join(', ')}`);
+            },
+            observe: (ctx) => {
+                if (State.impact > 0) fail('warmup-impact', `${vibe} seed ${seed}, beat ${ctx.beat}`);
+                for (const key of ['zap', 'glitch', 'shred', 'noise', 'inverse']) {
+                    if (State.layerCurrent[key] > 0.01) fail('warmup-heavy', `${vibe} seed ${seed}, beat ${ctx.beat}: ${key} at ${State.layerCurrent[key].toFixed(2)}`);
+                }
+                if (State.layerCurrent.glow > 0.51) fail('warmup-glow', `${vibe} seed ${seed}, beat ${ctx.beat}: glow ${State.layerCurrent.glow.toFixed(2)}`);
+                if (ctx.beat >= 16 && State.pace > 0.76) fail('warmup-pace', `${vibe} seed ${seed}, beat ${ctx.beat}: pace ${State.pace.toFixed(2)}`);
+            }
+        });
+    });
 });
 
 const passed = results.filter(Boolean).length;

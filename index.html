@@ -81,6 +81,13 @@
             </div>
         </div>
 
+        <div class="perform-row" id="performRow" role="group" aria-label="Perform">
+            <div class="perform-modes">
+                <button type="button" id="btnWarmup" class="btn-perform btn-warmup" aria-pressed="false" aria-keyshortcuts="U"
+                    title="Warm-up: few, gentle effects, slower and a little dimmer, for the start of the night (U)">WARM-UP <kbd>U</kbd></button>
+            </div>
+        </div>
+
         <div class="manual-group hidden" id="effectsPanel">
             <p class="fx-legend" id="fxLegend"></p>
             <!-- Filled by js/ui/controls.js from the effect registry (js/state.js), grouped as the autopilot groups them -->
@@ -153,6 +160,13 @@
                         one shows how strong it is right now.</p>
                     <p>With AUTO on, a click cycles: <em>auto &rarr; ON (forced) &rarr; OFF (forced) &rarr; auto</em>.
                         With AUTO off, a click turns an effect on or off.</p>
+                </section>
+
+                <section class="info-section">
+                    <h3>Warm-up</h3>
+                    <p>For the start of the night, <strong>WARM-UP</strong> (or <strong>U</strong>) keeps the picture
+                        gentle: two effects at a time, none of the heavy ones, slower and a little dimmer, a soft glow,
+                        and no impact at a drop. Only you switch it on and off; the pilot never does.</p>
                 </section>
 
                 <section class="info-section">
